@@ -68,6 +68,12 @@ class Edu_Trimester_Score_Service {
 			return $scope;
 		}
 
+		// Nivel 3: un docente solo califica las materias que dicta en ese grado.
+		$alcance = Edu_Service::can_view_grade_subject( $grade_id, $subject_id );
+		if ( is_wp_error( $alcance ) ) {
+			return $alcance;
+		}
+
 		global $wpdb;
 		$tts = $wpdb->prefix . 'edu_trimester_scores';
 

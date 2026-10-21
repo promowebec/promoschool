@@ -67,6 +67,12 @@ class Edu_Score_Service {
 			return $scope;
 		}
 
+		// Nivel 3: un docente solo califica las materias que dicta en ese grado.
+		$alcance = Edu_Service::can_view_grade_subject( $grade_id, $subject_id );
+		if ( is_wp_error( $alcance ) ) {
+			return $alcance;
+		}
+
 		global $wpdb;
 		$tc = $wpdb->prefix . 'edu_grade_components';
 		$tl = $wpdb->prefix . 'edu_grades_log';

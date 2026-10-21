@@ -362,7 +362,7 @@ portal: si algo falla, se vuelve a poner el shortcode.
 
 ## Estado actual
 
-**v1.18.0** · esquema `EDU_DB_VERSION` 1.0.12. Desde la 1.14.0 los módulos dependen del plan contratado (licencia firmada, ver «Plan contratado»). Desde la 1.16.0 cada institución elige modo de calificación «por parciales» o «solo trimestre». Desde la 1.17.0 los parciales no ponderan: cada nota vale igual. Desde la 1.18.0 una materia propia se ofrece en todos los niveles o solo en uno (`subjects.sub_levels`, `NULL` = todos).
+**v1.19.0** · esquema `EDU_DB_VERSION` 1.0.12. Desde la 1.14.0 los módulos dependen del plan contratado (licencia firmada, ver «Plan contratado»). Desde la 1.16.0 cada institución elige modo de calificación «por parciales» o «solo trimestre». Desde la 1.17.0 los parciales no ponderan: cada nota vale igual. Desde la 1.18.0 una materia propia se ofrece en todos los niveles o solo en uno (`subjects.sub_levels`, `NULL` = todos).
 
 Fases 0–7 del plugin completas (calificaciones, tareas, comunicados, asistencia, PWA, cuentas,
 pagos Payphone, WhatsApp y exportes Mineduc), más la revisión de seguridad de julio de 2026.
@@ -387,7 +387,15 @@ rector, sobre `GET /me/texts`. La asignación sigue siendo la del sitio (roles d
 el plugin solo la muestra. La rama `textos-por-institucion` tiene aparcado, sin fusionar, un
 modelo de asignación propio para cuando poner roles uno por uno deje de escalar.
 
-**Siguiente:** retirar los portales shortcode cuando se confirme la paridad en producción
-(checklist en `docs/MANUAL_PANTALLAS.md`).
+**Hoja de ruta (decidida el 21 oct 2026):**
+- **A · Paridad:** completar en la app lo que falta de los portales shortcode y retirarlos.
+  Checklist en `docs/MANUAL_PANTALLAS.md` §B.6. **En curso.**
+- **B · Admin completo en la app:** estructura, personas, cuentas, auditoría y ajustes del
+  colegio, más las escrituras de la API que faltan. wp-admin queda para la agencia.
+- **C · Android:** carcasa Capacitor que carga la app desde el servidor del colegio (la interfaz
+  se actualiza con el plugin, sin pasar por Play Store). App genérica PromoSchool + apps con
+  marca por colegio, mismo código. API `edu/v1` solo aditiva, más una versión mínima de app.
+- **D · Módulos nuevos:** asistencia con carnet QR e impresión (boletines, listas, carnets),
+  como módulos del catálogo y del plan, nunca forks por colegio.
 
 El detalle siempre está en `docs/BITACORA.md`.

@@ -597,7 +597,7 @@ Los tabs de módulos apagados se ocultan automáticamente (`Edu_Modules::filter_
 | 6 | **Comunicados** | Redactar comunicado a su grado o a un estudiante + historial |
 | 7 | **Mis textos** | Ejecuta `do_shortcode('[mis_textos]')` — integración visual con el plugin Flipbook |
 
-- **Seguridad:** todo se filtra por `teacher_assignments` con `is_active = 1`. Un docente nunca ve grados ni materias ajenas.
+- **Seguridad:** todo se filtra por `teacher_assignments` con `is_active = 1`. Un docente nunca ve grados ni materias ajenas, y desde la 1.19.0 tampoco puede **escribir** notas ni examen en ellas (antes solo se filtraba la lectura).
 - **Captura:** sí — Calificaciones y Tareas. **Este portal es la demo principal para el cuerpo docente.**
 
 ---
@@ -645,6 +645,36 @@ Incluye **selector de hijo** (`?edu_hijo=`) cuando el representante tiene más d
 |---|---|---|
 | `[edu_mis_tareas]` | `tareas` | Página independiente de tareas del estudiante (útil si no se quiere el portal completo) |
 | `[edu_mis_comunicados]` | `comunicados` | Página independiente de comunicados con acuse de recibo |
+
+---
+
+## B.6 · Paridad con la app nueva (`[edu_app]`) — checklist de la Fase A
+
+Un portal shortcode se retira cuando todas sus filas están en ✅. Auditoría del 21 oct 2026;
+marcar aquí cada hueco al cerrarlo. ✅ completo · 🟡 parcial · ❌ falta.
+
+**Todos los portales:** ❌ contadores (badges) de pendientes en el menú.
+
+| Portal | Función del shortcode | App | Nota |
+|---|---|---|---|
+| Docente | Inicio, Mis materias, Asistencia, Comunicados, Mis textos | ✅ | |
+| Docente | Calificaciones: grilla y componentes | ✅ | |
+| Docente | Calificaciones: examen final y proyecto | ✅ | 1.19.0 · `docente/sumativa.js` |
+| Docente | Tareas: configurar mejora/recuperación y calificar mejoras | ❌ | |
+| Estudiante | Inicio, Notas, Asistencia, Comunicados, Mis textos | ✅ | |
+| Estudiante | Tareas: entregar | ✅ | |
+| Estudiante | Tareas: entregar mejora | ❌ | |
+| Representante | Selector de hijo, Inicio, Notas, Tareas, Asistencia, Comunicados, Boletines | ✅ | |
+| Representante | Pagos: pagar en línea (Payphone) | ❌ | hoy solo consulta |
+| Rector | Inicio, Comunicados | ✅ | sin detalle por destinatario |
+| Rector | Rendimiento grado × materia | 🟡 | solo tabla por grado |
+| Rector | Alertas (incluye mejoras activas) | 🟡 | |
+| Rector | Cierres: nota de recuperación | 🟡 | cierra parcial y trimestre |
+| Rector | Boletines: ZIP por grado | 🟡 | individual sí |
+| Rector | Pagos: credenciales, valores por grado, suspender morosos | 🟡 | |
+| Rector | Auditoría | ❌ | |
+| Rector | Resumen anual (T1/T2/T3, estado, recuperaciones) | ❌ | |
+| Rector | Cuentas (suspender/reactivar) | ❌ | |
 
 ---
 

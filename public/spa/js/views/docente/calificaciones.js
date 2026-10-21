@@ -9,14 +9,17 @@
  * - Una celda mala no tumba el guardado: el servidor guarda el resto y devuelve
  *   el detalle de lo que rechazó.
  * - Un estudiante con el parcial cerrado no admite cambios: su fila se bloquea.
+ *
+ * Debajo va la evaluación sumativa del trimestre (examen y proyecto).
  */
 
 import { eduApi } from '@edu/api.js';
 import { formatScore, formatDate } from '@edu/store.js';
 import { EduSelectorCurso } from '@edu/views/docente/selector.js';
+import { EduSumativa } from '@edu/views/docente/sumativa.js';
 
 export const VistaDocenteCalificaciones = {
-	components: { EduSelectorCurso },
+	components: { EduSelectorCurso, EduSumativa },
 
 	data: () => ( {
 		curso: null,
@@ -400,6 +403,8 @@ export const VistaDocenteCalificaciones = {
 					</button>
 				</div>
 			</edu-card>
+
+			<edu-sumativa v-if="curso" :curso="curso" />
 		</template>
 	</div>`,
 };

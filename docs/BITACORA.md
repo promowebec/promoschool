@@ -152,6 +152,141 @@ Vista de supervisión para el rector: por asignación académica muestra compone
 
 ## 2.bis · Entradas de bitácora
 
+### 2026-10-21 — Un email para docente, hijo y representante; sin avisos de «email cambiado» (fix, sin versión)
+**Qué se hizo:** caso típico: el docente es representante de su hijo y el hijo se registró con
+el correo del papá. El arreglo anterior solo pasaba el email del hijo al **representante**; un
+**docente** importado después de los estudiantes quedaba con email provisional, y el **alta
+manual de docente** seguía juntando cuentas por email (rol docente sobre la cuenta del hijo y
+nombre sobrescrito). Ahora, en `Edu_Import_Helper`:
+- `usuario_por_cedula()`: la persona se reconoce por la cédula en el login **o** en su ficha
+  de docente o representante (el alta manual crea logins derivados del email), ignorando una
+  cuenta de estudiante. Docente y representante con la misma cédula = una cuenta, dos roles.
+- El email de un estudiante pasa a cualquier adulto (docente o representante), **solo si el
+  estudiante es de la institución activa**; uno de otro colegio no se toca.
+- `cambiar_email_sin_aviso()`: WordPress mandaba «tu email cambió» a la dirección anterior
+  por cada estudiante; reimportar en giro22 habría disparado un correo por hermano.
+- `cuenta_para_alta_manual()`: usada por los formularios de docente y representante. Un email
+  de otra persona del colegio con otra cédula se rechaza (`email_otra_persona`).
+- `separar_de_estudiante()`: la reparación ahora vale también para **docentes** (auditado
+  `import_separa_docente`); la de representantes se movió aquí.
+**Archivos tocados:** `includes/helpers/class-edu-import-helper.php`, controllers de docente y
+representante, vistas `docentes.php` y `padres.php`,
+`tests/test-cuenta-docente-representante.php` (nuevo, 46 comprobaciones: los tres órdenes de
+carga, alta manual, reparación, otra institución y cero correos; se comprobó que sin el filtro
+la prueba falla con 4 avisos).
+**Cambios de esquema:** ninguno.
+**Riesgos / notas de despliegue:** al reimportar docentes en giro22, los que estaban dentro de
+la cuenta de un hijo pasan a su cuenta propia (usuario = cédula, contraseña = cédula si es
+nueva): avisarles. Orden recomendado: representantes, docentes y luego estudiantes con
+«Actualizar datos».
+
+### 2026-10-21 — Importación: el email ya no junta cuentas (hermanos y representantes) (fix, sin versión)
+**Qué se hizo:** en giro22 los estudiantes se importaron con el email del representante y
+luego los representantes con el mismo email. `Edu_Import_Helper::crear_usuario()` reutilizaba
+la cuenta por email, así que: el segundo hermano no se creaba y le cambiaba el nombre al
+primero, y el representante quedaba **dentro de la cuenta del hijo** (rol `edu_padre` sobre el
+usuario del estudiante, nombre del hijo sobrescrito, el representante sin login propio). Ahora
+solo la cédula identifica a la persona; el email solo reutiliza una cuenta que no tenga roles
+`edu_*` (usuario normal del sitio). Si el email es de un estudiante y se crea un representante,
+el email pasa al representante y el estudiante queda con `{login}@nodisponible.edu.ec`; en
+cualquier otro choque la cuenta nueva lleva el provisional. **Reparación sin scripts:**
+reimportar representantes separa a los que comparten cuenta con un estudiante (cuenta nueva
+con login = cédula, `parents.user_id` actualizado, se quita `edu_padre` al hijo, vínculos
+intactos, auditado `import_separa_representante`); reimportar estudiantes con la casilla nueva
+«Actualizar datos de los ya registrados» corrige nombres, fecha de nacimiento, sexo y dirección
+(no el grado) y crea a los hermanos que faltaban. El formulario manual de representante tenía el
+mismo defecto y se corrigió igual. Nuevo estado «Actualizado» en el informe.
+**Archivos tocados:** `includes/helpers/class-edu-import-helper.php`, controllers de estudiante
+y representante, vistas `estudiantes.php` y `padres.php`,
+`tests/test-importacion-email-compartido.php` (nuevo, 26 comprobaciones: reproduce el daño de
+producción y lo repara).
+**Cambios de esquema:** ninguno.
+**Riesgos / notas de despliegue:** orden en producción: subir, reimportar **representantes**
+y después **estudiantes con la casilla marcada**. Un estudiante que cedió su email ya no puede
+entrar con el email (sí con su cédula).
+
+### 2026-10-21 — Importación de docentes: materia por institución y columnas por cabecera (fix, sin versión)
+**Qué se hizo:** la materia de cada asignación se buscaba por nombre en **todas** las
+instituciones (`SELECT id FROM subjects WHERE name = %s`): con dos colegios con una materia del
+mismo nombre se podía asignar la del otro. Ahora se busca solo en la institución activa y, si hay
+varias con ese nombre, gana la que está en el pensum del grado. La lista de materias de la
+plantilla también se acota a la institución. Con cabecera, las columnas se leen por nombre (el
+orden da igual; `telefono` y `titulo` pueden faltar y una cabecera sin columna obligatoria da un
+error claro); sin cabecera se aceptan 9 columnas u 8 sin `telefono`. El panel de wp-admin no
+mencionaba `telefono` aunque era la 5.ª columna: ahora sí, y explica que un usuario existente
+(login = cédula o mismo email) recibe el rol docente sin perder el suyo ni su contraseña.
+**Archivos tocados:** `includes/controllers/class-edu-teacher-controller.php`,
+`admin/views/docentes.php`, `tests/test-importacion-docentes.php` (nuevo, 14 comprobaciones).
+**Cambios de esquema:** ninguno.
+**Riesgos / notas de despliegue:** solo PHP. Un docente cuyo login no es la cédula y cuyo email
+en el CSV no coincide con el de su cuenta sigue creando una cuenta nueva: el panel lo advierte.
+
+### 2026-10-21 — Importación CSV: informe fila por fila (fix, sin versión)
+**Qué se hizo:** al importar estudiantes, representantes o docentes, el aviso de wp-admin ya no
+es solo un conteo: muestra cada fila del archivo agrupada en **No importados** (abierto, con el
+motivo), **Omitidos** (ya estaban registrados; en estudiantes dice en qué grado) e
+**Importados** (con el grado, y si el representante quedó vinculado o no se encontró). Botón
+«Descargar informe» → CSV con `;` y BOM (abre directo en Excel en español), disponible una hora
+(transient `edu_import_informe_{clave}_{usuario}`, handler `admin_post_edu_import_informe`, exige
+la misma capability que la importación). Cada importación deja una entrada de resumen en
+auditoría (`import_students_csv`, `import_parents_csv`, `import_teachers_csv`). En estudiantes
+también se detecta un INSERT fallido (antes contaba como importado).
+**Archivos tocados:** `includes/helpers/class-edu-import-helper.php`, controllers de estudiante,
+representante y docente, vistas `estudiantes.php`, `padres.php`, `docentes.php`,
+`sistema-educativo.php` (hook), `tests/test-importacion-informe.php` (nuevo, 21 comprobaciones).
+**Cambios de esquema:** ninguno.
+**Riesgos / notas de despliegue:** el informe contiene cédulas y nombres de menores: solo lo ve
+y descarga el usuario que importó, y caduca en una hora. Representantes y docentes probados
+solo con `php -l`; estudiantes con el handler real.
+
+### 2026-10-21 — Importación CSV: separador punto y coma y Excel en Windows-1252 (fix, sin versión)
+**Qué se hizo:** la importación de estudiantes (y de representantes, docentes y grados) decía
+«Fila N: faltan columnas» aunque el archivo tuviera el formato pedido. Causa: Excel con
+configuración regional de Ecuador guarda el CSV separado por **punto y coma**, y el lector solo
+aceptaba coma, así que cada fila llegaba como una sola columna. Ahora
+`Edu_Import_Helper::abrir_csv()` detecta el separador (`,` `;` o tabulador) en la cabecera y
+`leer_fila()` lo usa; además convierte a UTF-8 las celdas en Windows-1252 (si no,
+`sanitize_text_field()` vaciaba los nombres con tilde o eñe y salía «nombres o apellidos
+vacíos»), y deja de leer en la sección «--- NOTAS ---» de la plantilla. Se quitó el salto ciego
+de la primera línea: la cabecera se reconoce por su contenido (`cedula` / `nombre_grado`), así
+que un archivo sin cabecera ya no pierde el primer registro y la cabecera de la plantilla ya no
+da «grado no encontrado». El número de fila del error coincide ahora con la línea del archivo.
+**Archivos tocados:** `includes/helpers/class-edu-import-helper.php`, controllers de estudiante,
+representante, docente y grado.
+**Cambios de esquema:** ninguno.
+**Riesgos / notas de despliegue:** solo PHP; subir los cinco archivos. Probado con lector sobre
+CSV con coma + BOM, punto y coma + Windows-1252, sin cabecera y plantilla de grados.
+
+### 2026-10-21 — Fase A: examen y proyecto en la app + alcance del docente al escribir notas (v1.19.0)
+
+**Qué se hizo.** Arranca la Fase A de la hoja de ruta (paridad de la app con los portales
+shortcode; checklist nuevo en `MANUAL_PANTALLAS.md` §B.6).
+
+- **Seguridad (nivel 3):** `Edu_Score_Service::save_batch()` (grilla) y
+  `Edu_Trimester_Score_Service::save_exam()` (examen y proyecto) solo validaban la institución.
+  Un docente podía escribir notas en materias o grados que no dicta, por la API
+  (`POST /gradebook/scores`, `PUT /trimester-scores`) o por el formulario. Ahora los dos llaman
+  a `Edu_Service::can_view_grade_subject()`, igual que las lecturas: un docente sin asignación
+  recibe `out_of_scope` (403). Rector y administrador no cambian.
+- **App del docente:** la pantalla Calificaciones trae debajo de la grilla la **evaluación
+  sumativa del trimestre** (`views/docente/sumativa.js`), que lee `GET /trimester-scores` y
+  guarda con `PUT /trimester-scores`. Proyecto solo en Media, Superior y Bachillerato, según la
+  `formula` que da el servidor; la nota del trimestre y la cualitativa vienen del servidor. Una
+  fila con el trimestre cerrado no se edita.
+
+**Archivos tocados:** `includes/services/class-edu-score-service.php`,
+`includes/services/class-edu-trimester-score-service.php`, `public/spa/js/views/docente/sumativa.js`
+(nuevo), `public/spa/js/views/docente/calificaciones.js`, `sistema-educativo.php` (1.19.0),
+`tests/test-alcance-docente-notas.php` (nuevo), `docs/MANUAL_PANTALLAS.md`.
+
+**Cambios de esquema:** ninguno.
+
+**Riesgos / notas de despliegue:**
+- Un docente que hoy califica una materia **sin tener la asignación activa** en wp-admin
+  (Asignaciones) deja de poder guardar. Antes de subir, revisar en giro22 que cada docente que
+  califica tenga su asignación: si no, verá «Este recurso está fuera de tu alcance».
+- Afecta a la grilla de wp-admin, del portal shortcode del docente y de la app.
+
 ### 2026-10-20 — Materias propias por nivel (v1.18.0)
 
 **Qué se hizo.** Pedido del usuario: al crear una materia propia se elige si se ofrece en
@@ -1495,6 +1630,8 @@ Las migraciones incrementales viven en `Edu_Activator::run_incremental_migration
 | 1.16.0 | (sin cambio de esquema) | Modo de calificación «solo trimestre» por institución (1.10–1.15: ver entradas de la §2.bis) |
 | 1.17.0 | (sin cambio de esquema) | Parciales sin ponderación: cada nota vale igual; recálculo único de las notas abiertas |
 | 1.18.0 | `subjects.sub_levels` (esquema 1.0.12) | Materias propias en todos los niveles o solo en uno |
+| 1.18.1 | (sin cambio de esquema) | Solo producción (giro22): arreglos de importación CSV del 21 oct sobre la 1.18.0, sin la Fase A. En el repositorio va dentro de la 1.19.0 |
+| 1.19.0 | (sin cambio de esquema) | Fase A: examen y proyecto en la app; el docente solo escribe notas en sus materias |
 
 ---
 
