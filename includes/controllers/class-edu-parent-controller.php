@@ -72,7 +72,14 @@ class Edu_Parent_Controller {
 				self::redirect( array( 'action' => 'edit', 'id' => $id, 'status' => 'error', 'code' => 'user_update_failed' ) );
 			}
 		} else {
-			$existing = get_user_by( 'email', $email );
+			// Misma cédula = misma persona (p. ej. un docente que es representante).
+			// El email de un hijo pasa al representante; nunca se junta con él.
+			$cuenta = Edu_Import_Helper::cuenta_para_alta_manual( $cedula, $email, $institution_id, 'edu_padre' );
+			if ( is_wp_error( $cuenta ) ) {
+				self::redirect( array( 'action' => 'new', 'status' => 'error', 'code' => $cuenta->get_error_code() ) );
+			}
+			$existing = $cuenta['usuario'];
+
 			if ( $existing ) {
 				$user_id = (int) $existing->ID;
 				$existing->add_role( 'edu_padre' );
@@ -92,6 +99,9 @@ class Edu_Parent_Controller {
 					'role'         => 'edu_padre',
 				) );
 				if ( is_wp_error( $user_id ) ) {
+					if ( $cuenta['cedido'] ) {
+						Edu_Import_Helper::cambiar_email_sin_aviso( (int) $cuenta['cedido']->ID, $email );
+					}
 					self::redirect( array( 'action' => 'new', 'status' => 'error', 'code' => 'user_create_failed' ) );
 				}
 			}
@@ -284,19 +294,20 @@ class Edu_Parent_Controller {
 		$inserted   = 0;
 		$skipped    = 0;
 		$vinculados = 0;
-		$errors     = array();
+		$detalle    = array();
 		$row_num    = 0;
 
 		$handle = Edu_Import_Helper::abrir_csv( $_FILES['parents_csv']['tmp_name'] );
-		fgetcsv( $handle ); // cabecera
 
-		while ( false !== ( $row = fgetcsv( $handle ) ) ) {
+		while ( false !== ( $row = Edu_Import_Helper::leer_fila( $handle ) ) ) {
 			$row_num++;
 			if ( Edu_Import_Helper::es_fila_meta( $row ) ) {
 				continue;
 			}
 			if ( count( $row ) < 7 ) {
-				$errors[] = sprintf( __( 'Fila %d: faltan columnas (se necesitan al menos 7).', 'sistema-educativo' ), $row_num );
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'error', sanitize_text_field( trim( $row[0] ) ), '',
+					/* translators: %d: columnas encontradas */
+					sprintf( __( 'Faltan columnas: se necesitan al menos 7 y la fila tiene %d.', 'sistema-educativo' ), count( $row ) ) );
 				continue;
 			}
 
@@ -308,17 +319,18 @@ class Edu_Parent_Controller {
 			$whatsapp_val      = sanitize_text_field( trim( $row[5] ) );
 			$cedula_estudiante = sanitize_text_field( trim( $row[6] ) );
 			$parentesco        = isset( $row[7] ) ? sanitize_key( strtolower( trim( $row[7] ) ) ) : '';
+			$nombre            = trim( $apellidos . ' ' . $nombres );
 
 			if ( '' === $cedula ) {
-				$errors[] = sprintf( __( 'Fila %d: cédula vacía.', 'sistema-educativo' ), $row_num );
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'error', '', $nombre, __( 'Cédula vacía.', 'sistema-educativo' ) );
 				continue;
 			}
 			if ( '' === $nombres || '' === $apellidos ) {
-				$errors[] = sprintf( __( 'Fila %d: nombres o apellidos vacíos.', 'sistema-educativo' ), $row_num );
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'error', $cedula, $nombre, __( 'Nombres o apellidos vacíos.', 'sistema-educativo' ) );
 				continue;
 			}
 			if ( '' === $cedula_estudiante ) {
-				$errors[] = sprintf( __( 'Fila %d: cedula_estudiante es obligatoria.', 'sistema-educativo' ), $row_num );
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'error', $cedula, $nombre, __( 'cedula_estudiante es obligatoria.', 'sistema-educativo' ) );
 				continue;
 			}
 			if ( ! in_array( $parentesco, $valid_relationships, true ) ) {
@@ -328,24 +340,50 @@ class Edu_Parent_Controller {
 			// Resolver estudiante por cédula.
 			$student_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM $ts WHERE cedula = %s", $cedula_estudiante ) );
 			if ( ! $student_id ) {
-				$errors[] = sprintf(
-					/* translators: 1: fila, 2: cédula */
-					__( 'Fila %1$d: no se encontró estudiante con cédula "%2$s".', 'sistema-educativo' ),
-					$row_num, $cedula_estudiante
-				);
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'error', $cedula, $nombre, sprintf(
+					/* translators: %s: cédula del estudiante */
+					__( 'No se encontró estudiante con cédula "%s". Importa primero a los estudiantes.', 'sistema-educativo' ),
+					$cedula_estudiante
+				) );
 				continue;
 			}
 
 			// Verificar si ya existe representante con esa cédula.
-			$parent_row = $wpdb->get_row( $wpdb->prepare( "SELECT id FROM $tp WHERE cedula = %s", $cedula ) );
+			$parent_row = $wpdb->get_row( $wpdb->prepare( "SELECT id, user_id FROM $tp WHERE cedula = %s", $cedula ) );
 
+			$nuevo      = false;
+			$separado   = '';
+			$nota_email = '';
 			if ( $parent_row ) {
 				$parent_id = (int) $parent_row->id;
-				$skipped++;
+
+				/*
+				 * Reparación: hasta octubre de 2026 el importador juntaba cuentas por
+				 * email, y un representante con el mismo correo que su hijo quedaba
+				 * DENTRO de la cuenta del estudiante (el hijo entraba y veía otro
+				 * portal). Si la cuenta de este representante es la de un estudiante
+				 * con otra cédula, se le crea su cuenta propia.
+				 */
+				$sep = Edu_Import_Helper::separar_de_estudiante( 'parents', $parent_id, (int) $parent_row->user_id, $cedula, $nombres, $apellidos, $email, $nota_email );
+				if ( is_wp_error( $sep ) ) {
+					Edu_Import_Helper::detalle( $detalle, $row_num, 'error', $cedula, $nombre,
+						__( 'Comparte la cuenta de un estudiante y no se pudo separar.', 'sistema-educativo' )
+						. ' ' . $sep->get_error_message() );
+					continue;
+				}
+				if ( $sep ) {
+					$separado = sprintf(
+						/* translators: %s: cédula del estudiante */
+						__( 'Estaba dentro de la cuenta del estudiante %s: ahora tiene cuenta propia (si es nueva, usuario y contraseña = su cédula). Revisa el nombre de ese estudiante importando estudiantes con «Actualizar datos de los ya registrados».', 'sistema-educativo' ),
+						$sep['estudiante']
+					);
+				} else {
+					$skipped++;
+				}
 			} else {
-				$user_id = Edu_Import_Helper::crear_usuario( $cedula, $nombres, $apellidos, $email, 'edu_padre' );
+				$user_id = Edu_Import_Helper::crear_usuario( $cedula, $nombres, $apellidos, $email, 'edu_padre', $nota_email );
 				if ( is_wp_error( $user_id ) ) {
-					$errors[] = sprintf( __( 'Fila %d: %s', 'sistema-educativo' ), $row_num, $user_id->get_error_message() );
+					Edu_Import_Helper::detalle( $detalle, $row_num, 'error', $cedula, $nombre, $user_id->get_error_message() );
 					continue;
 				}
 				update_user_meta( $user_id, 'edu_institution_id', $institution_id );
@@ -368,6 +406,7 @@ class Edu_Parent_Controller {
 					);
 					$parent_id = (int) $wpdb->insert_id;
 					$inserted++;
+					$nuevo = true;
 				}
 			}
 
@@ -388,15 +427,36 @@ class Edu_Parent_Controller {
 					array( '%d', '%d', '%s', '%d' )
 				);
 				$vinculados++;
+				/* translators: 1: parentesco, 2: cédula del estudiante */
+				$vinculo = sprintf( __( 'Vinculado como %1$s del estudiante %2$s.', 'sistema-educativo' ), $parentesco, $cedula_estudiante );
+			} else {
+				/* translators: %s: cédula del estudiante */
+				$vinculo = sprintf( __( 'Ya estaba vinculado con el estudiante %s.', 'sistema-educativo' ), $cedula_estudiante );
+			}
+
+			$vinculo = trim( $vinculo . ' ' . $nota_email );
+			if ( $separado ) {
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'actualizado', $cedula, $nombre, $separado . ' ' . $vinculo );
+			} elseif ( $nuevo ) {
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'importado', $cedula, $nombre, __( 'Representante creado.', 'sistema-educativo' ) . ' ' . $vinculo );
+			} else {
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'omitido', $cedula, $nombre, __( 'El representante ya estaba registrado; no se modificaron sus datos.', 'sistema-educativo' ) . ' ' . $vinculo );
 			}
 		}
 		fclose( $handle );
+
+		Edu_Audit::log( 'import_parents_csv', 'parent', null, null, array(
+			'importados' => $inserted,
+			'omitidos'   => $skipped,
+			'vinculos'   => $vinculados,
+			'errores'    => count( array_filter( $detalle, static fn( $d ) => 'error' === $d['estado'] ) ),
+		) );
 
 		Edu_Import_Helper::guardar_resultado( 'parents', array(
 			'inserted'   => $inserted,
 			'skipped'    => $skipped,
 			'vinculados' => $vinculados,
-			'errors'     => $errors,
+			'detalle'    => $detalle,
 		) );
 		self::redirect( array( 'status' => 'imported' ) );
 	}

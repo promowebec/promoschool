@@ -190,22 +190,14 @@ class Edu_Grade_Controller {
 		$errors   = array();
 		$row_num  = 0;
 
-		$handle = fopen( $_FILES['grades_csv']['tmp_name'], 'r' );
+		$handle = Edu_Import_Helper::abrir_csv( $_FILES['grades_csv']['tmp_name'] );
 
-		// Quitar BOM si está presente.
-		$bom = fread( $handle, 3 );
-		if ( "\xEF\xBB\xBF" !== $bom ) {
-			rewind( $handle );
-		}
-
-		fgetcsv( $handle ); // Saltar cabecera.
-
-		while ( false !== ( $row = fgetcsv( $handle ) ) ) {
+		while ( false !== ( $row = Edu_Import_Helper::leer_fila( $handle ) ) ) {
 			$row_num++;
 
-			// Ignorar filas de referencia o vacías.
+			// Ignorar cabecera, comentarios, filas de referencia o vacías.
 			$primera = trim( $row[0] ?? '' );
-			if ( '' === $primera || str_starts_with( $primera, '---' ) || str_starts_with( $primera, 'subnivel' ) || str_starts_with( $primera, 'paralelo' ) || str_starts_with( $primera, 'especialidad' ) ) {
+			if ( '' === $primera || str_starts_with( $primera, '#' ) || str_starts_with( $primera, '---' ) || str_starts_with( $primera, 'nombre_grado' ) || str_starts_with( $primera, 'subnivel' ) || str_starts_with( $primera, 'paralelo' ) || str_starts_with( $primera, 'especialidad' ) ) {
 				continue;
 			}
 

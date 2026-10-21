@@ -68,7 +68,14 @@ class Edu_Teacher_Controller {
 				self::redirect( array( 'action' => 'new', 'status' => 'error', 'code' => 'cedula_duplicate' ) );
 			}
 
-			$existing = get_user_by( 'email', $email );
+			// Misma cédula = misma persona (p. ej. un representante que es docente).
+			// El email de un estudiante pasa al docente; nunca se junta con él.
+			$cuenta = Edu_Import_Helper::cuenta_para_alta_manual( $cedula, $email, $institution_id, 'edu_docente' );
+			if ( is_wp_error( $cuenta ) ) {
+				self::redirect( array( 'action' => 'new', 'status' => 'error', 'code' => $cuenta->get_error_code() ) );
+			}
+			$existing = $cuenta['usuario'];
+
 			if ( $existing ) {
 				$user_id = (int) $existing->ID;
 				$existing->add_role( 'edu_docente' );
@@ -88,6 +95,9 @@ class Edu_Teacher_Controller {
 					'role'         => 'edu_docente',
 				) );
 				if ( is_wp_error( $user_id ) ) {
+					if ( $cuenta['cedido'] ) {
+						Edu_Import_Helper::cambiar_email_sin_aviso( (int) $cuenta['cedido']->ID, $email );
+					}
 					self::redirect( array( 'action' => 'new', 'status' => 'error', 'code' => 'user_create_failed' ) );
 				}
 			}
@@ -170,7 +180,7 @@ class Edu_Teacher_Controller {
 		$inst    = $wpdb->get_row( $wpdb->prepare( "SELECT name FROM {$p}institutions WHERE id = %d", $institution_id ) );
 		$period  = $wpdb->get_row( $wpdb->prepare( "SELECT name FROM {$p}periods WHERE institution_id = %d AND is_active = 1 LIMIT 1", $institution_id ) );
 		$grados  = $wpdb->get_results( $wpdb->prepare( "SELECT name, paralelo FROM {$p}grades WHERE institution_id = %d ORDER BY sub_level, name, paralelo LIMIT 15", $institution_id ) );
-		$materias = $wpdb->get_results( "SELECT name FROM {$p}subjects ORDER BY name" );
+		$materias = $wpdb->get_results( $wpdb->prepare( "SELECT DISTINCT name FROM {$p}subjects WHERE institution_id = %d ORDER BY name", $institution_id ) );
 
 		header( 'Content-Type: text/csv; charset=UTF-8' );
 		header( 'Content-Disposition: attachment; filename="plantilla_docentes.csv"' );
@@ -238,35 +248,69 @@ class Edu_Teacher_Controller {
 		$inserted     = 0;
 		$asignaciones = 0;
 		$skipped      = 0;
-		$errors       = array();
+		$detalle      = array();
 		$row_num      = 0;
 		$cedula_cache = array(); // cedula → teacher_id
 
 		$handle = Edu_Import_Helper::abrir_csv( $_FILES['teachers_csv']['tmp_name'] );
-		fgetcsv( $handle ); // cabecera
 
-		while ( false !== ( $row = fgetcsv( $handle ) ) ) {
+		/*
+		 * Posición de cada columna. Con cabecera se toma de ella, así que el orden
+		 * da igual y `telefono` y `titulo` pueden faltar. Sin cabecera: 9 columnas
+		 * (plantilla) u 8 sin `telefono`.
+		 */
+		$con_tel   = array_flip( array( 'cedula', 'nombres', 'apellidos', 'email', 'telefono', 'titulo', 'grado', 'paralelo', 'materia' ) );
+		$sin_tel   = array_flip( array( 'cedula', 'nombres', 'apellidos', 'email', 'titulo', 'grado', 'paralelo', 'materia' ) );
+		$cabecera  = null;
+		$requeridas = array( 'cedula', 'nombres', 'apellidos', 'grado', 'paralelo', 'materia' );
+
+		while ( false !== ( $row = Edu_Import_Helper::leer_fila( $handle ) ) ) {
 			$row_num++;
+			if ( 'cedula' === strtolower( trim( $row[0] ?? '' ) ) && 'nombres' === strtolower( trim( $row[1] ?? '' ) ) ) {
+				$cabecera = array_flip( array_map( static fn( $c ) => strtolower( trim( $c ) ), $row ) );
+				$faltan   = array_diff( $requeridas, array_keys( $cabecera ) );
+				if ( $faltan ) {
+					Edu_Import_Helper::guardar_resultado( 'teachers', array(
+						/* translators: %s: columnas que faltan */
+						'error_fatal' => sprintf( __( 'A la cabecera del archivo le faltan columnas: %s.', 'sistema-educativo' ), implode( ', ', $faltan ) ),
+					) );
+					fclose( $handle );
+					self::redirect( array( 'status' => 'imported' ) );
+				}
+				continue;
+			}
 			if ( Edu_Import_Helper::es_fila_meta( $row ) ) {
 				continue;
 			}
-			if ( count( $row ) < 9 ) {
-				$errors[] = sprintf( __( 'Fila %d: necesita 9 columnas.', 'sistema-educativo' ), $row_num );
+
+			if ( $cabecera ) {
+				$pos = $cabecera;
+			} elseif ( count( $row ) >= 9 ) {
+				$pos = $con_tel;
+			} elseif ( 8 === count( $row ) ) {
+				$pos = $sin_tel;
+			} else {
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'error', sanitize_text_field( trim( $row[0] ) ), '',
+					/* translators: %d: columnas encontradas */
+					sprintf( __( 'Faltan columnas: se necesitan 9 (u 8 sin telefono) y la fila tiene %d.', 'sistema-educativo' ), count( $row ) ) );
 				continue;
 			}
+			$col = static fn( $nombre ) => isset( $pos[ $nombre ] ) ? trim( (string) ( $row[ $pos[ $nombre ] ] ?? '' ) ) : '';
 
-			$cedula    = sanitize_text_field( trim( $row[0] ) );
-			$nombres   = sanitize_text_field( trim( $row[1] ) );
-			$apellidos = sanitize_text_field( trim( $row[2] ) );
-			$email     = sanitize_email( trim( $row[3] ) );
-			$telefono  = sanitize_text_field( trim( $row[4] ) );
-			$titulo    = sanitize_text_field( trim( $row[5] ) );
-			$grado_n   = sanitize_text_field( trim( $row[6] ) );
-			$paralelo  = strtoupper( sanitize_text_field( trim( $row[7] ) ) );
-			$materia_n = sanitize_text_field( trim( $row[8] ) );
+			$cedula    = sanitize_text_field( $col( 'cedula' ) );
+			$nombres   = sanitize_text_field( $col( 'nombres' ) );
+			$apellidos = sanitize_text_field( $col( 'apellidos' ) );
+			$email     = sanitize_email( $col( 'email' ) );
+			$telefono  = sanitize_text_field( $col( 'telefono' ) );
+			$titulo    = sanitize_text_field( $col( 'titulo' ) );
+			$grado_n   = sanitize_text_field( $col( 'grado' ) );
+			$paralelo  = strtoupper( sanitize_text_field( $col( 'paralelo' ) ) );
+			$materia_n = sanitize_text_field( $col( 'materia' ) );
+			$nombre    = trim( $apellidos . ' ' . $nombres );
+			$creado    = false; // El docente se creó en esta fila.
 
 			if ( ! $cedula || ! $nombres || ! $apellidos ) {
-				$errors[] = sprintf( __( 'Fila %d: cédula, nombres y apellidos son obligatorios.', 'sistema-educativo' ), $row_num );
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'error', $cedula, $nombre, __( 'Cédula, nombres y apellidos son obligatorios.', 'sistema-educativo' ) );
 				continue;
 			}
 
@@ -276,10 +320,27 @@ class Edu_Teacher_Controller {
 
 				if ( $existing_t ) {
 					$teacher_id = (int) $existing_t->id;
+
+					// Reparación: el importador anterior podía dejar al docente dentro
+					// de la cuenta de un estudiante que tenía su mismo email.
+					$sep = Edu_Import_Helper::separar_de_estudiante( 'teachers', $teacher_id, (int) $existing_t->user_id, $cedula, $nombres, $apellidos, $email );
+					if ( is_wp_error( $sep ) ) {
+						Edu_Import_Helper::detalle( $detalle, $row_num, 'error', $cedula, $nombre,
+							__( 'Comparte la cuenta de un estudiante y no se pudo separar.', 'sistema-educativo' )
+							. ' ' . $sep->get_error_message() );
+						continue;
+					}
+					if ( $sep ) {
+						Edu_Import_Helper::detalle( $detalle, $row_num, 'actualizado', $cedula, $nombre, sprintf(
+							/* translators: %s: cédula del estudiante */
+							__( 'Estaba dentro de la cuenta del estudiante %s: ahora tiene cuenta propia (si es nueva, usuario y contraseña = su cédula). Sus asignaciones se conservan.', 'sistema-educativo' ),
+							$sep['estudiante']
+						) );
+					}
 				} else {
 					$user_id = Edu_Import_Helper::crear_usuario( $cedula, $nombres, $apellidos, $email, 'edu_docente' );
 					if ( is_wp_error( $user_id ) ) {
-						$errors[] = sprintf( __( 'Fila %1$d: %2$s', 'sistema-educativo' ), $row_num, $user_id->get_error_message() );
+						Edu_Import_Helper::detalle( $detalle, $row_num, 'error', $cedula, $nombre, $user_id->get_error_message() );
 						continue;
 					}
 					update_user_meta( $user_id, 'edu_institution_id', $institution_id );
@@ -302,6 +363,7 @@ class Edu_Teacher_Controller {
 						);
 						$teacher_id = (int) $wpdb->insert_id;
 						$inserted++;
+						$creado = true;
 					}
 				}
 				$cedula_cache[ $cedula ] = $teacher_id;
@@ -309,31 +371,45 @@ class Edu_Teacher_Controller {
 				$teacher_id = $cedula_cache[ $cedula ];
 			}
 
+			// Si el docente se creó pero la asignación falla, el informe lo dice.
+			$prefijo = $creado ? __( 'Docente creado, pero sin asignación:', 'sistema-educativo' ) . ' ' : '';
+
 			// Resolver grade_id.
 			$grade_id = (int) $wpdb->get_var( $wpdb->prepare(
 				"SELECT id FROM {$p}grades WHERE institution_id = %d AND name = %s AND paralelo = %s",
 				$institution_id, $grado_n, $paralelo
 			) );
 			if ( ! $grade_id ) {
-				$errors[] = sprintf( __( 'Fila %1$d: grado "%2$s %3$s" no encontrado.', 'sistema-educativo' ), $row_num, $grado_n, $paralelo );
+				/* translators: 1: grado, 2: paralelo */
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'error', $cedula, $nombre, $prefijo . sprintf( __( 'grado "%1$s %2$s" no encontrado.', 'sistema-educativo' ), $grado_n, $paralelo ) );
 				$skipped++;
 				continue;
 			}
 
-			// Resolver subject_id.
+			/*
+			 * Resolver subject_id SOLO en la institución activa: antes se buscaba en
+			 * todas, y con dos colegios con una materia del mismo nombre se podía
+			 * asignar la del otro. Si hay más de una con ese nombre, gana la que
+			 * está en el pensum del grado.
+			 */
 			$subject_id = (int) $wpdb->get_var( $wpdb->prepare(
-				"SELECT id FROM {$p}subjects WHERE name = %s",
-				$materia_n
+				"SELECT s.id FROM {$p}subjects s
+				 LEFT JOIN {$p}grade_subjects gs ON gs.subject_id = s.id AND gs.grade_id = %d
+				 WHERE s.institution_id = %d AND s.name = %s
+				 ORDER BY gs.id IS NULL, s.id
+				 LIMIT 1",
+				$grade_id, $institution_id, $materia_n
 			) );
 			if ( ! $subject_id ) {
-				$errors[] = sprintf( __( 'Fila %1$d: materia "%2$s" no encontrada.', 'sistema-educativo' ), $row_num, $materia_n );
+				/* translators: %s: materia */
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'error', $cedula, $nombre, $prefijo . sprintf( __( 'materia "%s" no encontrada.', 'sistema-educativo' ), $materia_n ) );
 				$skipped++;
 				continue;
 			}
 
 			// Período activo requerido.
 			if ( ! $period_id ) {
-				$errors[] = sprintf( __( 'Fila %d: sin período activo — asignación no creada.', 'sistema-educativo' ), $row_num );
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'error', $cedula, $nombre, $prefijo . __( 'no hay período activo.', 'sistema-educativo' ) );
 				$skipped++;
 				continue;
 			}
@@ -343,8 +419,13 @@ class Edu_Teacher_Controller {
 				"SELECT id FROM {$p}teacher_assignments WHERE teacher_id=%d AND grade_id=%d AND subject_id=%d AND period_id=%d",
 				$teacher_id, $grade_id, $subject_id, $period_id
 			) );
+			/* translators: 1: materia, 2: grado, 3: paralelo */
+			$asignacion = sprintf( __( '%1$s en %2$s %3$s', 'sistema-educativo' ), $materia_n, $grado_n, $paralelo );
 			if ( $dup ) {
 				$skipped++;
+				Edu_Import_Helper::detalle( $detalle, $row_num, $creado ? 'importado' : 'omitido', $cedula, $nombre,
+					/* translators: %s: asignación */
+					sprintf( __( 'La asignación %s ya existía.', 'sistema-educativo' ), $asignacion ) );
 				continue;
 			}
 
@@ -360,14 +441,25 @@ class Edu_Teacher_Controller {
 				array( '%d', '%d', '%d', '%d', '%d' )
 			);
 			$asignaciones++;
+			Edu_Import_Helper::detalle( $detalle, $row_num, 'importado', $cedula, $nombre,
+				( $creado ? __( 'Docente creado.', 'sistema-educativo' ) : __( 'Docente ya registrado.', 'sistema-educativo' ) )
+				/* translators: %s: asignación */
+				. ' ' . sprintf( __( 'Asignación creada: %s.', 'sistema-educativo' ), $asignacion ) );
 		}
 		fclose( $handle );
+
+		Edu_Audit::log( 'import_teachers_csv', 'teacher', null, null, array(
+			'importados'   => $inserted,
+			'asignaciones' => $asignaciones,
+			'omitidos'     => $skipped,
+			'errores'      => count( array_filter( $detalle, static fn( $d ) => 'error' === $d['estado'] ) ),
+		) );
 
 		Edu_Import_Helper::guardar_resultado( 'teachers', array(
 			'inserted'     => $inserted,
 			'asignaciones' => $asignaciones,
 			'skipped'      => $skipped,
-			'errors'       => $errors,
+			'detalle'      => $detalle,
 		) );
 		self::redirect( array( 'status' => 'imported' ) );
 	}

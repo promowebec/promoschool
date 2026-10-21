@@ -92,6 +92,7 @@ $relationships = array(
 				'name_required'      => __( 'Nombre y apellido son obligatorios.', 'sistema-educativo' ),
 				'cedula_duplicate'   => __( 'Ya existe un representante con esa cédula.', 'sistema-educativo' ),
 				'already_parent'     => __( 'Ese usuario ya está registrado como representante.', 'sistema-educativo' ),
+				'email_otra_persona' => __( 'Ese email ya lo usa otra persona del colegio con otra cédula (o un estudiante de otra institución). Usa un email propio del representante, o revisa la cédula si es la misma persona.', 'sistema-educativo' ),
 				'user_create_failed' => __( 'No se pudo crear el usuario de WordPress (¿email ya en uso?).', 'sistema-educativo' ),
 				'user_update_failed' => __( 'No se pudo actualizar el usuario de WordPress.', 'sistema-educativo' ),
 				'not_found'          => __( 'Representante no encontrado.', 'sistema-educativo' ),
@@ -105,7 +106,7 @@ $relationships = array(
 		<?php
 		$res_import = Edu_Import_Helper::obtener_resultado( 'parents' );
 		if ( $res_import ) {
-			Edu_Import_Helper::render_resultado( $res_import, __( 'representante(s)', 'sistema-educativo' ) );
+			Edu_Import_Helper::render_resultado( $res_import, __( 'representante(s)', 'sistema-educativo' ), 'parents' );
 		}
 		?>
 		<?php
@@ -168,7 +169,7 @@ $relationships = array(
 				array( 'cedula',            true,  __( 'Cédula del representante. Se usa como login y contraseña inicial.', 'sistema-educativo' ) ),
 				array( 'nombres',           true,  __( 'Nombres del representante.', 'sistema-educativo' ) ),
 				array( 'apellidos',         true,  __( 'Apellidos del representante.', 'sistema-educativo' ) ),
-				array( 'email',             false, __( 'Correo electrónico. Opcional; si está vacío se genera uno automático.', 'sistema-educativo' ) ),
+				array( 'email',             false, __( 'Correo electrónico. Opcional. Si es el mismo de su hijo, el correo pasa al representante (a él le llegan los comunicados) y el estudiante queda con uno provisional; sigue entrando con su cédula.', 'sistema-educativo' ) ),
 				array( 'telefono',          false, __( 'Teléfono de contacto.', 'sistema-educativo' ) ),
 				array( 'whatsapp',          false, __( 'Número WhatsApp. Ej: <code>+593987654321</code>', 'sistema-educativo' ) ),
 				array( 'cedula_estudiante', true,  __( 'Cédula del estudiante ya matriculado para vincularlo.', 'sistema-educativo' ) ),
@@ -201,7 +202,7 @@ $relationships = array(
 					<td>
 						<input id="edu-email" name="email" type="email" class="regular-text" required value="<?php echo esc_attr( $email ); ?>">
 						<?php if ( ! $parent ) : ?>
-							<p class="description"><?php esc_html_e( 'Si el email ya tiene cuenta en WordPress, se le añadirá el rol edu_padre. Si no, se crea cuenta nueva.', 'sistema-educativo' ); ?></p>
+							<p class="description"><?php esc_html_e( 'Si el email ya tiene cuenta en WordPress, se le añadirá el rol edu_padre. Si es el email de un estudiante, el correo pasa al representante en una cuenta propia. Si no, se crea cuenta nueva.', 'sistema-educativo' ); ?></p>
 						<?php endif; ?>
 					</td>
 				</tr>

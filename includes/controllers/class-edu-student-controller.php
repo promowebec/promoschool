@@ -299,20 +299,24 @@ class Edu_Student_Controller {
 		$inserted        = 0;
 		$skipped         = 0;
 		$vinculados      = 0;
-		$errors          = array();
+		$detalle         = array();
 		$row_num         = 0;
 		$enrollment_date = gmdate( 'Y-m-d' );
+		$actualizar      = ! empty( $_POST['actualizar_existentes'] );
+		// Solo se corrigen estudiantes de esta institución.
+		$grados_inst     = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT id FROM $tg WHERE institution_id = %d", $institution_id ) ) );
 
 		$handle = Edu_Import_Helper::abrir_csv( $_FILES['students_csv']['tmp_name'] );
-		fgetcsv( $handle ); // cabecera
 
-		while ( false !== ( $row = fgetcsv( $handle ) ) ) {
+		while ( false !== ( $row = Edu_Import_Helper::leer_fila( $handle ) ) ) {
 			$row_num++;
 			if ( Edu_Import_Helper::es_fila_meta( $row ) ) {
 				continue;
 			}
 			if ( count( $row ) < 7 ) {
-				$errors[] = sprintf( __( 'Fila %d: faltan columnas (se necesitan al menos 7).', 'sistema-educativo' ), $row_num );
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'error', sanitize_text_field( trim( $row[0] ) ), '',
+					/* translators: %d: columnas encontradas */
+					sprintf( __( 'Faltan columnas: se necesitan al menos 7 y la fila tiene %d.', 'sistema-educativo' ), count( $row ) ) );
 				continue;
 			}
 
@@ -329,13 +333,14 @@ class Edu_Student_Controller {
 				$sexo = '';
 			}
 			$direccion    = isset( $row[9] ) ? sanitize_text_field( trim( $row[9] ) ) : '';
+			$nombre       = trim( $apellidos . ' ' . $nombres );
 
 			if ( '' === $cedula ) {
-				$errors[] = sprintf( __( 'Fila %d: cédula vacía.', 'sistema-educativo' ), $row_num );
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'error', '', $nombre, __( 'Cédula vacía.', 'sistema-educativo' ) );
 				continue;
 			}
 			if ( '' === $nombres || '' === $apellidos ) {
-				$errors[] = sprintf( __( 'Fila %d: nombres o apellidos vacíos.', 'sistema-educativo' ), $row_num );
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'error', $cedula, $nombre, __( 'Nombres o apellidos vacíos.', 'sistema-educativo' ) );
 				continue;
 			}
 
@@ -344,33 +349,93 @@ class Edu_Student_Controller {
 				$institution_id, $grado_name, $paralelo
 			) );
 			if ( ! $grade_id ) {
-				$errors[] = sprintf(
-					/* translators: 1: fila, 2: grado, 3: paralelo */
-					__( 'Fila %1$d: grado "%2$s %3$s" no encontrado en esta institución.', 'sistema-educativo' ),
-					$row_num, $grado_name, $paralelo
-				);
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'error', $cedula, $nombre, sprintf(
+					/* translators: 1: grado, 2: paralelo */
+					__( 'Grado "%1$s %2$s" no encontrado en esta institución.', 'sistema-educativo' ),
+					$grado_name, $paralelo
+				) );
 				continue;
 			}
 
 			// Omitir si la cédula ya está registrada como estudiante.
-			if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM $ts WHERE cedula = %s", $cedula ) ) ) {
-				$skipped++;
+			$existente = $wpdb->get_row( $wpdb->prepare(
+				"SELECT s.id, s.user_id, s.grade_id, g.name, g.paralelo FROM $ts s LEFT JOIN $tg g ON g.id = s.grade_id WHERE s.cedula = %s",
+				$cedula
+			) );
+
+			/*
+			 * «Actualizar datos de los ya registrados»: corrige nombres y datos
+			 * personales de un estudiante que ya existe. Sirve para reparar los
+			 * nombres que la importación de representantes sobrescribía cuando
+			 * compartían email. El grado NO se cambia aquí: mover a un estudiante
+			 * de curso tiene efectos en sus notas y se hace desde su ficha.
+			 */
+			if ( $existente && $actualizar && (int) $existente->user_id && in_array( (int) $existente->grade_id, $grados_inst, true ) ) {
+				$u_antes = get_userdata( (int) $existente->user_id );
+				$cambios = array();
+				if ( $u_antes && ( $u_antes->first_name !== $nombres || $u_antes->last_name !== $apellidos ) ) {
+					wp_update_user( array(
+						'ID'           => (int) $existente->user_id,
+						'first_name'   => $nombres,
+						'last_name'    => $apellidos,
+						'display_name' => trim( $nombres . ' ' . $apellidos ),
+					) );
+					$cambios[] = 'nombre';
+				}
+				$datos = array_filter( array(
+					'birth_date' => $fecha_nac,
+					'sexo'       => $sexo,
+					'direccion'  => $direccion,
+				) );
+				if ( $datos ) {
+					$wpdb->update( $ts, $datos, array( 'id' => (int) $existente->id ) );
+					$cambios = array_merge( $cambios, array_keys( $datos ) );
+				}
+				// El representante pudo quedar dentro de la cuenta del estudiante.
+				if ( $u_antes && in_array( 'edu_padre', (array) $u_antes->roles, true ) && ! $wpdb->get_var( $wpdb->prepare( "SELECT id FROM $tp WHERE user_id = %d", (int) $existente->user_id ) ) ) {
+					$u_antes->remove_role( 'edu_padre' );
+					$cambios[] = 'rol_padre_quitado';
+				}
+				Edu_Audit::log( 'import_actualiza_estudiante', 'student', (int) $existente->id, null, array( 'campos' => $cambios ) );
+
+				$motivo = $cambios
+					? __( 'Datos corregidos (nombre y datos personales del archivo).', 'sistema-educativo' )
+					: __( 'Ya tenía los mismos datos.', 'sistema-educativo' );
+				if ( (int) $existente->grade_id !== $grade_id ) {
+					/* translators: 1: grado actual, 2: grado del archivo */
+					$motivo .= ' ' . sprintf( __( 'Sigue en %1$s; el archivo dice %2$s: cámbialo desde su ficha si corresponde.', 'sistema-educativo' ),
+						trim( $existente->name . ' ' . $existente->paralelo ), $grado_name . ' ' . $paralelo );
+				}
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'actualizado', $cedula, $nombre, $motivo );
 				continue;
 			}
 
-			$user_id = Edu_Import_Helper::crear_usuario( $cedula, $nombres, $apellidos, $email, 'edu_estudiante' );
+			if ( $existente ) {
+				$skipped++;
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'omitido', $cedula, $nombre, sprintf(
+					/* translators: %s: grado y paralelo donde ya está */
+					__( 'Ya estaba registrado como estudiante (%s). No se modificó: para corregir sus datos, importa con «Actualizar datos de los ya registrados».', 'sistema-educativo' ),
+					trim( ( $existente->name ?? '' ) . ' ' . ( $existente->paralelo ?? '' ) ) ?: '—'
+				) );
+				continue;
+			}
+
+			$nota_email = '';
+			$user_id    = Edu_Import_Helper::crear_usuario( $cedula, $nombres, $apellidos, $email, 'edu_estudiante', $nota_email );
 			if ( is_wp_error( $user_id ) ) {
-				$errors[] = sprintf( __( 'Fila %d: %s', 'sistema-educativo' ), $row_num, $user_id->get_error_message() );
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'error', $cedula, $nombre, $user_id->get_error_message() );
 				continue;
 			}
 
 			// Evitar duplicado si ese user_id ya es estudiante.
 			if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM $ts WHERE user_id = %d", $user_id ) ) ) {
 				$skipped++;
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'omitido', $cedula, $nombre,
+					__( 'La cuenta de usuario (mismo login o email) ya pertenece a otro estudiante.', 'sistema-educativo' ) );
 				continue;
 			}
 
-			$wpdb->insert(
+			$ok = $wpdb->insert(
 				$ts,
 				array(
 					'user_id'         => $user_id,
@@ -384,8 +449,19 @@ class Edu_Student_Controller {
 				),
 				array( '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s' )
 			);
+			if ( ! $ok ) {
+				Edu_Import_Helper::detalle( $detalle, $row_num, 'error', $cedula, $nombre,
+					__( 'No se pudo guardar en la base de datos (revisa el formato de fecha_nacimiento: AAAA-MM-DD).', 'sistema-educativo' ) );
+				continue;
+			}
 			$student_id = (int) $wpdb->insert_id;
 			$inserted++;
+
+			/* translators: 1: grado, 2: paralelo */
+			$motivo = sprintf( __( 'Matriculado en %1$s %2$s.', 'sistema-educativo' ), $grado_name, $paralelo );
+			if ( $nota_email ) {
+				$motivo .= ' ' . $nota_email;
+			}
 
 			// Vincular con representante si se proporcionó cédula.
 			if ( $cedula_padre ) {
@@ -408,16 +484,27 @@ class Edu_Student_Controller {
 						);
 						$vinculados++;
 					}
+					$motivo .= ' ' . __( 'Vinculado con su representante.', 'sistema-educativo' );
+				} else {
+					/* translators: %s: cédula del representante */
+					$motivo .= ' ' . sprintf( __( 'Sin vínculo: no hay representante registrado con cédula %s.', 'sistema-educativo' ), $cedula_padre );
 				}
 			}
+			Edu_Import_Helper::detalle( $detalle, $row_num, 'importado', $cedula, $nombre, $motivo );
 		}
 		fclose( $handle );
+
+		Edu_Audit::log( 'import_students_csv', 'student', null, null, array(
+			'importados' => $inserted,
+			'omitidos'   => $skipped,
+			'errores'    => count( array_filter( $detalle, static fn( $d ) => 'error' === $d['estado'] ) ),
+		) );
 
 		Edu_Import_Helper::guardar_resultado( 'students', array(
 			'inserted'   => $inserted,
 			'skipped'    => $skipped,
 			'vinculados' => $vinculados,
-			'errors'     => $errors,
+			'detalle'    => $detalle,
 		) );
 		self::redirect( array( 'status' => 'imported' ) );
 	}

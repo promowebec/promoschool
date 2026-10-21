@@ -71,6 +71,7 @@ $active_filter = isset( $_GET['active'] ) ? sanitize_key( $_GET['active'] ) : ''
 				'name_required'      => __( 'Nombre y apellido son obligatorios.', 'sistema-educativo' ),
 				'cedula_duplicate'   => __( 'Ya existe un docente con esa cédula.', 'sistema-educativo' ),
 				'already_teacher'    => __( 'Ese usuario ya está registrado como docente.', 'sistema-educativo' ),
+				'email_otra_persona' => __( 'Ese email ya lo usa otra persona del colegio con otra cédula (o un estudiante de otra institución). Usa un email propio del docente, o revisa la cédula si es la misma persona.', 'sistema-educativo' ),
 				'user_create_failed' => __( 'No se pudo crear el usuario de WordPress (¿email ya en uso?).', 'sistema-educativo' ),
 				'user_update_failed' => __( 'No se pudo actualizar el usuario de WordPress.', 'sistema-educativo' ),
 				'not_found'          => __( 'Docente no encontrado.', 'sistema-educativo' ),
@@ -84,7 +85,7 @@ $active_filter = isset( $_GET['active'] ) ? sanitize_key( $_GET['active'] ) : ''
 		<?php
 		$res_import = Edu_Import_Helper::obtener_resultado( 'teachers' );
 		if ( $res_import ) {
-			Edu_Import_Helper::render_resultado( $res_import, __( 'docente(s)', 'sistema-educativo' ) );
+			Edu_Import_Helper::render_resultado( $res_import, __( 'docente(s)', 'sistema-educativo' ), 'teachers' );
 		}
 		?>
 		<form method="get" class="edu-filter-bar">
@@ -165,7 +166,8 @@ $active_filter = isset( $_GET['active'] ) ? sanitize_key( $_GET['active'] ) : ''
 				array( 'cedula',   true,  __( 'Cédula del docente. Se usa como login y contraseña inicial.', 'sistema-educativo' ) ),
 				array( 'nombres',  true,  __( 'Nombres del docente.', 'sistema-educativo' ) ),
 				array( 'apellidos', true, __( 'Apellidos del docente.', 'sistema-educativo' ) ),
-				array( 'email',    false, __( 'Correo electrónico. Opcional; si está vacío se genera uno automático.', 'sistema-educativo' ) ),
+				array( 'email',    false, __( 'Correo electrónico. Opcional; si está vacío se genera uno automático. Si el docente ya tiene cuenta en el sitio, pon el mismo email para que no se cree otra.', 'sistema-educativo' ) ),
+				array( 'telefono', false, __( 'Opcional; puede ir vacío y completarse después. Si el archivo tiene cabecera, la columna se puede quitar.', 'sistema-educativo' ) ),
 				array( 'titulo',   false, __( 'Título académico. Ej: <code>Lcdo.</code>, <code>Ing.</code>, <code>MSc.</code>', 'sistema-educativo' ) ),
 				array( 'grado',    true,  __( 'Nombre exacto del grado. Ej: <code>1ro BG</code>', 'sistema-educativo' ) ),
 				array( 'paralelo', true,  __( '<code>A</code>, <code>B</code>, <code>C</code> o <code>D</code>', 'sistema-educativo' ) ),
@@ -173,6 +175,7 @@ $active_filter = isset( $_GET['active'] ) ? sanitize_key( $_GET['active'] ) : ''
 			),
 			array(
 				__( 'Un docente puede aparecer en varias filas si enseña varias materias o grados.', 'sistema-educativo' ),
+				__( 'Si el docente ya existe como usuario del sitio (usuario = cédula o mismo email), se le agrega el rol de docente sin quitarle el que tiene ni cambiar su contraseña.', 'sistema-educativo' ),
 				__( 'La asignación académica requiere un período lectivo activo en la institución.', 'sistema-educativo' ),
 			)
 		);

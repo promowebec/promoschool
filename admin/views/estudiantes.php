@@ -111,7 +111,7 @@ $status_labels = array(
 		<?php
 		$res_import = Edu_Import_Helper::obtener_resultado( 'students' );
 		if ( $res_import ) {
-			Edu_Import_Helper::render_resultado( $res_import, __( 'estudiante(s)', 'sistema-educativo' ) );
+			Edu_Import_Helper::render_resultado( $res_import, __( 'estudiante(s)', 'sistema-educativo' ), 'students' );
 		}
 		?>
 		<form method="get" class="edu-filter-bar">
@@ -201,7 +201,7 @@ $status_labels = array(
 				array( 'cedula',           true,  __( 'Cédula del estudiante. Se usa como login y contraseña inicial.', 'sistema-educativo' ) ),
 				array( 'nombres',          true,  __( 'Nombres del estudiante.', 'sistema-educativo' ) ),
 				array( 'apellidos',        true,  __( 'Apellidos del estudiante.', 'sistema-educativo' ) ),
-				array( 'email',            false, __( 'Correo electrónico. Opcional; si está vacío se genera uno automático.', 'sistema-educativo' ) ),
+				array( 'email',            false, __( 'Correo electrónico. Opcional; si está vacío o ya lo usa otra cuenta (un hermano, el representante) se asigna uno provisional. El estudiante entra con su cédula.', 'sistema-educativo' ) ),
 				array( 'fecha_nacimiento', false, __( 'Fecha de nacimiento. Formato <code>YYYY-MM-DD</code>. Ej: <code>2010-05-15</code>', 'sistema-educativo' ) ),
 				array( 'grado',            true,  __( 'Nombre exacto del grado. Ej: <code>1ro BG</code>', 'sistema-educativo' ) ),
 				array( 'paralelo',         true,  __( '<code>A</code>, <code>B</code>, <code>C</code> o <code>D</code>', 'sistema-educativo' ) ),
@@ -210,6 +210,10 @@ $status_labels = array(
 			array(
 				__( 'La fecha de matrícula se registra automáticamente con la fecha de importación.', 'sistema-educativo' ),
 				__( 'Si el representante aún no existe, impórtalo primero desde Representantes.', 'sistema-educativo' ),
+				__( 'Hermanos con el mismo email: cada uno tiene su propia cuenta con su cédula.', 'sistema-educativo' ),
+			),
+			array(
+				'actualizar_existentes' => __( 'Actualizar datos de los ya registrados (nombres, fecha de nacimiento, sexo y dirección; el grado no se cambia).', 'sistema-educativo' ),
 			)
 		);
 		?>
