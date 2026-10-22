@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class Edu_PWA {
 
-	const CACHE_VERSION = 'edu-v2'; // v2: ya no se cachea HTML autenticado.
+	const CACHE_VERSION = 'edu-v3'; // v2: ya no se cachea HTML autenticado. v3: respuesta sin conexión siempre válida.
 
 	public static function register() {
 		// Interceptación directa por URI — funciona SIN rewrite rules (prioridad 1 = muy temprano).
@@ -418,11 +418,30 @@ const CACHE_NAME    = '{$cache_name}';
 const OFFLINE_URL   = '{$offline_url}';
 const STATIC_ASSETS = {$static_assets};
 
+/*
+ * Respuesta de último recurso cuando no hay red ni página offline guardada.
+ * Sin ella, respondWith() recibía undefined y el navegador mostraba
+ * «Failed to convert value to 'Response'» en vez de un aviso.
+ */
+function sinConexion() {
+	return new Response(
+		'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+		'<title>Sin conexión</title><body style="font-family:sans-serif;text-align:center;padding:40px 16px">' +
+		'<h1>Sin conexión</h1><p>No se pudo conectar con el servidor. Revisa tu internet y vuelve a intentarlo.</p>' +
+		'<p><button onclick="location.reload()">Reintentar</button></p>',
+		{ status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+	);
+}
+
 /* ─── Instalación: pre-cachear assets + página offline ───────────────── */
 self.addEventListener('install', function(event) {
+	// Uno por uno: con addAll() un solo asset fallido dejaba sin guardar
+	// también la página offline.
 	event.waitUntil(
 		caches.open(CACHE_NAME).then(function(cache) {
-			return cache.addAll(STATIC_ASSETS);
+			return Promise.all(STATIC_ASSETS.map(function(u) {
+				return cache.add(u).catch(function() {});
+			}));
 		}).catch(function() {})
 	);
 	self.skipWaiting();
@@ -473,8 +492,12 @@ self.addEventListener('fetch', function(event) {
 					if (cached) return cached;
 					// Navegación sin caché y sin red: mostrar página offline
 					if (req.mode === 'navigate') {
-						return cache.match(OFFLINE_URL);
+						return cache.match(OFFLINE_URL).then(function(offline) {
+							return offline || sinConexion();
+						});
 					}
+					// Otro recurso: error de red normal, como sin service worker.
+					return Response.error();
 				});
 			});
 		})

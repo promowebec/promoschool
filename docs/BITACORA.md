@@ -152,6 +152,36 @@ Vista de supervisión para el rector: por asignación académica muestra compone
 
 ## 2.bis · Entradas de bitácora
 
+### 2026-10-22 — Incidente en giro22: error crítico por memoria tras subir 1.18.1/1.19.0 (sin cambio de código)
+**Qué pasó:** tras subir la 1.19.0, toda página que renderiza el tema daba «Ha habido un error
+crítico» con sesión iniciada; sin sesión no se notaba porque SpeedyCache servía copias viejas
+(`x-speedycache-source: Server`), y la API seguía respondiendo. Con `WP_DEBUG_LOG` el registro
+mostró `Allowed memory size of 134217728 bytes exhausted` en `elementor/includes/autoloader.php`:
+el límite de PHP es 128 MB, el sitio ya rozaba el tope en junio (Elementor, Jetpack) y el
+plugin lo terminó de cruzar. No es un fallo del código del plugin. `WP_MEMORY_LIMIT` en 256M no
+tuvo efecto: el hosting fija `memory_limit`.
+**Estado:** plugin reactivado; las páginas cargan, pero sin margen.
+**Pendiente:** subir `memory_limit` a 256M–512M en el panel del hosting (o `.user.ini`); borrar
+el `wp-content/debug.log` viejo, que es público; quitar `WP_DEBUG` de `wp-config.php`. Mejoras
+propuestas para el plugin: cargar clases bajo demanda y corregir el aviso
+`_load_textdomain_just_in_time` (traducciones de `sistema-educativo` cargadas antes de `init`).
+**Cómo diagnosticarlo otra vez:** pedir la página con `?x=1` para saltar la caché y activar
+`WP_DEBUG_LOG` con una ruta dentro de `wp-content` y nombre no adivinable (fuera de la carpeta
+pública el hosting no deja escribir).
+
+### 2026-10-22 — PWA: el service worker ya no falla sin conexión (fix, sin versión)
+**Qué se hizo:** en giro22 apareció «Uncaught (in promise) TypeError: Failed to convert value to
+'Response'» desde `edu-sw.js` tras un corte momentáneo de red. Sin red, el service worker
+buscaba la página offline en caché y, si no estaba, entregaba `undefined` a `respondWith()`.
+Ahora una navegación sin red ni página offline guardada recibe un aviso «Sin conexión» (503) con
+botón de reintentar, y cualquier otro recurso recibe un error de red normal. La instalación
+guarda cada asset por separado (con `addAll()` un CSS fallido dejaba sin guardar la página
+offline). `CACHE_VERSION` pasa a `edu-v3` para que cada navegador reinstale el service worker.
+**Archivos tocados:** `includes/class-edu-pwa.php`.
+**Cambios de esquema:** ninguno.
+**Riesgos / notas de despliegue:** subir solo ese archivo. Verificado ejecutando en Node el
+service worker de producción (reproduce el error) y el nuevo, simulando la caída de red.
+
 ### 2026-10-21 — Un email para docente, hijo y representante; sin avisos de «email cambiado» (fix, sin versión)
 **Qué se hizo:** caso típico: el docente es representante de su hijo y el hijo se registró con
 el correo del papá. El arreglo anterior solo pasaba el email del hijo al **representante**; un
