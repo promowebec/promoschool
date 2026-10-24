@@ -3,7 +3,7 @@
  * Plugin Name:       Sistema Educativo Integral
  * Plugin URI:        https://example.com/sistema-educativo
  * Description:       Gestión académica integral para unidades educativas en Ecuador: calificaciones (3 trimestres × 2 parciales 70% + examen 30%), tareas, lecciones, comunicados padres-docentes, asistencia, boletines y dashboard institucional.
- * Version:           1.19.0
+ * Version:           1.19.1
  * Requires at least: 6.0
  * Requires PHP:      8.2
  * Author:            Cowork
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'EDU_VERSION', '1.19.0' );
+define( 'EDU_VERSION', '1.19.1' );
 define( 'EDU_DB_VERSION', '1.0.12' );
 
 define( 'EDU_PLUGIN_FILE', __FILE__ );
@@ -28,87 +28,12 @@ define( 'EDU_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
 define( 'EDU_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'EDU_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 
-require_once EDU_PLUGIN_DIR . 'includes/class-edu-loader.php';
-require_once EDU_PLUGIN_DIR . 'includes/class-edu-i18n.php';
-require_once EDU_PLUGIN_DIR . 'includes/class-edu-roles.php';
-require_once EDU_PLUGIN_DIR . 'includes/class-edu-context.php';
-require_once EDU_PLUGIN_DIR . 'includes/class-edu-activator.php';
-require_once EDU_PLUGIN_DIR . 'includes/class-edu-audit.php';
-require_once EDU_PLUGIN_DIR . 'includes/class-edu-pwa.php';
-require_once EDU_PLUGIN_DIR . 'includes/class-edu-spa.php';
-require_once EDU_PLUGIN_DIR . 'includes/class-edu-deactivator.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-institution-controller.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-period-controller.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-grade-controller.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-subject-controller.php';
-require_once EDU_PLUGIN_DIR . 'includes/helpers/class-edu-import-helper.php';
-require_once EDU_PLUGIN_DIR . 'includes/helpers/class-edu-qualitativa-helper.php';
-require_once EDU_PLUGIN_DIR . 'includes/class-edu-plan.php';
-require_once EDU_PLUGIN_DIR . 'includes/helpers/class-edu-modules-helper.php';
-
-// Capa de servicios: lógica de negocio sin HTTP, compartida por los
-// controllers de wp-admin y los endpoints REST (docs/API_CONTRATO_V1.md §2.3).
-require_once EDU_PLUGIN_DIR . 'includes/services/class-edu-service.php';
-require_once EDU_PLUGIN_DIR . 'includes/services/class-edu-score-service.php';
-require_once EDU_PLUGIN_DIR . 'includes/services/class-edu-trimester-score-service.php';
-require_once EDU_PLUGIN_DIR . 'includes/services/class-edu-curriculum-service.php';
-require_once EDU_PLUGIN_DIR . 'includes/services/class-edu-catalog-service.php';
-require_once EDU_PLUGIN_DIR . 'includes/services/class-edu-people-service.php';
-require_once EDU_PLUGIN_DIR . 'includes/services/class-edu-gradebook-service.php';
-require_once EDU_PLUGIN_DIR . 'includes/services/class-edu-activity-service.php';
-require_once EDU_PLUGIN_DIR . 'includes/services/class-edu-file-service.php';
-require_once EDU_PLUGIN_DIR . 'includes/services/class-edu-assignment-service.php';
-require_once EDU_PLUGIN_DIR . 'includes/services/class-edu-submission-service.php';
-require_once EDU_PLUGIN_DIR . 'includes/services/class-edu-attendance-service.php';
-require_once EDU_PLUGIN_DIR . 'includes/services/class-edu-announcement-service.php';
-require_once EDU_PLUGIN_DIR . 'includes/services/class-edu-payment-service.php';
-require_once EDU_PLUGIN_DIR . 'includes/services/class-edu-report-service.php';
-require_once EDU_PLUGIN_DIR . 'includes/services/class-edu-certificate-service.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-teacher-controller.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-student-controller.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-assignment-controller.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-parent-controller.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-curriculum-controller.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-score-controller.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-trimester-score-controller.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-year-score-controller.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-account-controller.php';
-require_once EDU_PLUGIN_DIR . 'modules/calificaciones/class-edu-grade-calculator.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-settings-controller.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-announcement-controller.php';
-require_once EDU_PLUGIN_DIR . 'public/shortcodes/class-edu-shortcode-comunicados.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-assignment-task-controller.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-submission-controller.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-attendance-controller.php';
-require_once EDU_PLUGIN_DIR . 'public/shortcodes/class-edu-shortcode-tareas.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-boletin-controller.php';
-require_once EDU_PLUGIN_DIR . 'public/shortcodes/class-edu-shortcode-rector.php';
-require_once EDU_PLUGIN_DIR . 'public/shortcodes/class-edu-shortcode-docente.php';
-require_once EDU_PLUGIN_DIR . 'public/shortcodes/class-edu-shortcode-estudiante.php';
-require_once EDU_PLUGIN_DIR . 'public/shortcodes/class-edu-shortcode-padre.php';
-require_once EDU_PLUGIN_DIR . 'modules/pagos/class-edu-payphone.php';
-require_once EDU_PLUGIN_DIR . 'modules/pagos/class-edu-payment-manager.php';
-require_once EDU_PLUGIN_DIR . 'includes/controllers/class-edu-payment-controller.php';
-require_once EDU_PLUGIN_DIR . 'modules/reportes/class-edu-mineduc-exporter.php';
-require_once EDU_PLUGIN_DIR . 'modules/whatsapp/class-edu-whatsapp.php';
-require_once EDU_PLUGIN_DIR . 'modules/whatsapp/class-edu-whatsapp-notifier.php';
-require_once EDU_PLUGIN_DIR . 'modules/whatsapp/class-edu-whatsapp-queue.php';
-
-// API REST edu/v1 — contrato en docs/API_CONTRATO_V1.md.
-require_once EDU_PLUGIN_DIR . 'includes/api/class-edu-api-jwt.php';
-require_once EDU_PLUGIN_DIR . 'includes/api/class-edu-api-auth.php';
-require_once EDU_PLUGIN_DIR . 'includes/api/class-edu-api.php';
-require_once EDU_PLUGIN_DIR . 'includes/api/routes/class-edu-api-auth-routes.php';
-require_once EDU_PLUGIN_DIR . 'includes/api/routes/class-edu-api-me-routes.php';
-require_once EDU_PLUGIN_DIR . 'includes/api/routes/class-edu-api-catalog-routes.php';
-require_once EDU_PLUGIN_DIR . 'includes/api/routes/class-edu-api-gradebook-routes.php';
-require_once EDU_PLUGIN_DIR . 'includes/api/routes/class-edu-api-activity-routes.php';
-require_once EDU_PLUGIN_DIR . 'includes/api/routes/class-edu-api-write-routes.php';
-require_once EDU_PLUGIN_DIR . 'includes/api/routes/class-edu-api-report-routes.php';
+// Las clases se cargan bajo demanda, la primera vez que el código las nombra
+// (ver Edu_Autoloader). Así una página que no usa el plugin no lee sus archivos.
+require_once EDU_PLUGIN_DIR . 'includes/class-edu-autoloader.php';
+Edu_Autoloader::register();
 
 if ( is_admin() ) {
-	require_once EDU_PLUGIN_DIR . 'admin/class-edu-admin.php';
-	require_once EDU_PLUGIN_DIR . 'admin/class-edu-user-profile.php';
 	// Demo seed — ELIMINAR en producción real.
 	if ( file_exists( EDU_PLUGIN_DIR . 'demo-seed.php' ) ) {
 		require_once EDU_PLUGIN_DIR . 'demo-seed.php';
@@ -122,8 +47,13 @@ register_deactivation_hook( __FILE__, array( 'Edu_Deactivator', 'deactivate' ) )
  * Arranca el plugin: textdomain, menú admin, controllers.
  */
 function edu_bootstrap() {
-	Edu_I18n::load_textdomain();
-	Edu_Activator::maybe_migrate();
+	// Las traducciones se registran en init: WordPress 6.7+ avisa si se cargan antes.
+	add_action( 'init', array( 'Edu_I18n', 'load_textdomain' ) );
+
+	// La comparación se hace aquí para no cargar el activador en cada visita.
+	if ( get_option( 'edu_db_version' ) !== EDU_DB_VERSION ) {
+		Edu_Activator::maybe_migrate();
+	}
 
 	// Antes de cualquier Edu_Modules::is_active(): decide, una sola vez, si la
 	// instalación es heredada (conserva sus módulos sin licencia) o nueva.
@@ -266,16 +196,20 @@ function edu_bootstrap() {
 	}
 
 	// Shortcodes portal (los 4 portales son núcleo; los sueltos siguen a su módulo).
+	// Se registran con el nombre de la clase, sin cargarla: los portales pesan
+	// más de 300 KB y solo hacen falta en la página que muestra el shortcode.
 	if ( Edu_Modules::is_active( 'tareas' ) ) {
-		Edu_Shortcode_Tareas::register();
+		add_shortcode( 'edu_mis_tareas', array( 'Edu_Shortcode_Tareas', 'render' ) );
 	}
 	if ( Edu_Modules::is_active( 'comunicados' ) ) {
-		Edu_Shortcode_Comunicados::register();
+		add_shortcode( 'edu_mis_comunicados', array( 'Edu_Shortcode_Comunicados', 'render' ) );
 	}
-	Edu_Shortcode_Rector::register();
-	Edu_Shortcode_Docente::register();
-	Edu_Shortcode_Estudiante::register();
-	Edu_Shortcode_Padre::register();
+	add_shortcode( 'edu_portal_rector', array( 'Edu_Shortcode_Rector', 'render' ) );
+	add_shortcode( 'edu_portal_docente', array( 'Edu_Shortcode_Docente', 'render' ) );
+	add_shortcode( 'edu_portal_estudiante', array( 'Edu_Shortcode_Estudiante', 'render' ) );
+	add_shortcode( 'edu_portal_padre', array( 'Edu_Shortcode_Padre', 'render' ) );
+	$loader->add_action( 'wp_ajax_edu_get_subjects_for_grade', 'Edu_Shortcode_Docente', 'ajax_subjects_for_grade' );
+	$loader->add_action( 'wp_ajax_edu_ack_announcement', 'Edu_Shortcode_Estudiante', 'ajax_ack_announcement' );
 
 	// App propia (Fase 2): shortcode [edu_app].
 	Edu_Spa::register();

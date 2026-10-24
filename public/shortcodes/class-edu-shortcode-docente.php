@@ -26,10 +26,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class Edu_Shortcode_Docente {
 
-	public static function register() {
-		add_shortcode( 'edu_portal_docente', array( __CLASS__, 'render' ) );
-		add_action( 'wp_ajax_edu_get_subjects_for_grade', array( __CLASS__, 'ajax_subjects_for_grade' ) );
-	}
+	// Se registra en edu_bootstrap() con el nombre de la clase, sin cargarla.
 
 	public static function ajax_subjects_for_grade() {
 		if ( ! check_ajax_referer( 'edu_docente_nonce', 'nonce', false ) ) {

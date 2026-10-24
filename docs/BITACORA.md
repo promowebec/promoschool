@@ -152,6 +152,41 @@ Vista de supervisión para el rector: por asignación académica muestra compone
 
 ## 2.bis · Entradas de bitácora
 
+### 2026-10-23 — Menos memoria: clases bajo demanda y traducciones a su hora (v1.19.1)
+**Qué se hizo:** consecuencia del incidente del 22 oct. El archivo principal hacía `require_once`
+de las 77 clases en cada visita, aunque la página no usara el plugin. Ahora
+`Edu_Autoloader` (mapa explícito clase → archivo, `spl_autoload_register`) carga cada archivo
+la primera vez que el código nombra su clase. Los shortcodes de los portales y sus dos AJAX
+se registran en `edu_bootstrap()` con el nombre de la clase, sin cargarla (los portales pesan
+más de 300 KB), y la comparación de `edu_db_version` se hace antes de tocar `Edu_Activator`.
+Medido en Local, sin opcache, en una página del tema: de 74 archivos del plugin (1,2 MB de
+código, +3,7 MB de memoria) a 10 (103 KB, +0,2 MB); el pico baja unos 3,3 MB. Con opcache
+(producción) el código compilado vive en memoria compartida y el ahorro por visita es menor,
+pero se evita igual leer y enlazar las clases. Renderizar los 7 shortcodes y las 25 pantallas
+de wp-admin da la misma salida que antes.
+Además desaparece el aviso `_load_textdomain_just_in_time` de WordPress 6.7+: lo disparaba
+`Edu_Modules::is_active()`, que en `plugins_loaded` armaba `catalog()` (con `__()`) solo para
+leer las claves. Las claves y dependencias pasan a la constante `Edu_Modules::MODULOS`;
+`catalog()` queda solo para los textos. `load_plugin_textdomain()` pasa a `init`.
+**Arreglo de paso (portal rector):** el bloque «Carga de notas por docente» de la pestaña
+Inicio no salía nunca: filtraba por `teachers.institution_id`, columna que no existe (trampa
+conocida del esquema), y MySQL devolvía error. Ahora el docente es de la institución por sus
+asignaciones activas, y cuentan solo los componentes de esas asignaciones en los que registró
+alguna nota (antes habría contado notas de cualquier colegio). `grades_log` se lee una vez en
+una tabla derivada: con 300.000 notas simuladas tarda 0,25 s frente a 0,56 s de un `EXISTS`
+por componente. Prueba `tests/test-rector-carga-docentes.php` (8 comprobaciones; con la
+consulta vieja fallan 4).
+**Archivos tocados:** `includes/class-edu-autoloader.php` (nuevo), `sistema-educativo.php`,
+`includes/helpers/class-edu-modules-helper.php`, los 6 `public/shortcodes/*.php` (se quita
+`register()`), `tests/test-arranque.php` (cada clase está en el mapa; shortcodes y AJAX
+resuelven; `MODULOS` y `catalog()` coinciden).
+**Cambios de esquema:** ninguno.
+**Riesgos / notas de despliegue:** **una clase nueva hay que agregarla a
+`Edu_Autoloader::MAPA`**; si no, el error aparece solo cuando alguien la usa (la prueba de
+arranque lo detecta antes). Un módulo nuevo del catálogo va en `MODULOS` y en `catalog()`.
+Subir los 9 archivos con `sistema-educativo.php` de último (si llega antes, pide
+`class-edu-autoloader.php` y no existe).
+
 ### 2026-10-22 — Incidente en giro22: error crítico por memoria tras subir 1.18.1/1.19.0 (sin cambio de código)
 **Qué pasó:** tras subir la 1.19.0, toda página que renderiza el tema daba «Ha habido un error
 crítico» con sesión iniciada; sin sesión no se notaba porque SpeedyCache servía copias viejas
@@ -161,7 +196,9 @@ el límite de PHP es 128 MB, el sitio ya rozaba el tope en junio (Elementor, Jet
 plugin lo terminó de cruzar. No es un fallo del código del plugin. `WP_MEMORY_LIMIT` en 256M no
 tuvo efecto: el hosting fija `memory_limit`.
 **Estado:** plugin reactivado; las páginas cargan, pero sin margen.
-**Pendiente:** subir `memory_limit` a 256M–512M en el panel del hosting (o `.user.ini`); borrar
+**Resuelto el mismo día:** el usuario subió la memoria, quitó `WP_DEBUG` y borró los registros
+(`debug.log` verificado en 404). Las mejoras al plugin salieron en la 1.19.1.
+**Pendiente original:** subir `memory_limit` a 256M–512M en el panel del hosting (o `.user.ini`); borrar
 el `wp-content/debug.log` viejo, que es público; quitar `WP_DEBUG` de `wp-config.php`. Mejoras
 propuestas para el plugin: cargar clases bajo demanda y corregir el aviso
 `_load_textdomain_just_in_time` (traducciones de `sistema-educativo` cargadas antes de `init`).
@@ -1662,6 +1699,7 @@ Las migraciones incrementales viven en `Edu_Activator::run_incremental_migration
 | 1.18.0 | `subjects.sub_levels` (esquema 1.0.12) | Materias propias en todos los niveles o solo en uno |
 | 1.18.1 | (sin cambio de esquema) | Solo producción (giro22): arreglos de importación CSV del 21 oct sobre la 1.18.0, sin la Fase A. En el repositorio va dentro de la 1.19.0 |
 | 1.19.0 | (sin cambio de esquema) | Fase A: examen y proyecto en la app; el docente solo escribe notas en sus materias |
+| 1.19.1 | (sin cambio de esquema) | Clases bajo demanda (`Edu_Autoloader`), sin aviso de traducciones tempranas; portal rector: carga de notas por docente |
 
 ---
 

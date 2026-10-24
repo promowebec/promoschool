@@ -19,8 +19,13 @@ una API REST `edu/v1` que consumirá un frontend propio. Ver `docs/API_CONTRATO_
 
 - **PHP 8.2+** · **WordPress 6.x** · **MySQL 8 / MariaDB 10.6+**, `utf8mb4`.
 - Acceso a datos con **`$wpdb` directo** y `$wpdb->prepare()`. No hay ORM ni repositorios.
-- **Sin namespaces, sin `declare(strict_types=1)`, sin PSR-4, sin autoloader.** Todo se carga
-  con `require_once` explícito desde `sistema-educativo.php`.
+- **Sin namespaces, sin `declare(strict_types=1)`, sin PSR-4.** Desde la 1.19.1 las clases se
+  cargan bajo demanda con `Edu_Autoloader` (`includes/class-edu-autoloader.php`), un **mapa
+  explícito** clase → archivo. **Una clase nueva se agrega a `Edu_Autoloader::MAPA`**;
+  `tests/test-arranque.php` falla si falta. Shortcodes y hooks se registran con el nombre de la
+  clase (`array( 'Edu_X', 'metodo' )`) para no cargarla antes de tiempo.
+- **Nada de `__()` antes de `init`:** WordPress 6.7+ avisa. `Edu_Modules::is_active()` corre en
+  `plugins_loaded` y por eso lee `Edu_Modules::MODULOS`, no `catalog()`.
 - **JavaScript vanilla, sin build.** No hay Vite, ni React, ni `@wordpress/element`. Los
   portales son plantillas PHP renderizadas por shortcodes.
 - **PDF:** mPDF vía Composer (única dependencia de peso).
@@ -272,7 +277,7 @@ son plantillas del script, no código del plugin.
 - Vencer `actualizaciones_hasta` no apaga módulos (pago único).
 - Superar la capacidad (`limites.estudiantes`) solo muestra un aviso.
 - Un módulo nuevo del catálogo nace apagado para quien tenga licencia, hasta que la licencia
-  lo incluya. Al agregar uno, sumarlo también a `EDU_LIC_MODULOS` del script.
+  lo incluya. Al agregar uno, sumarlo a `Edu_Modules::MODULOS`, a `catalog()` y a `EDU_LIC_MODULOS` del script.
 
 ## Integración con Flipbook
 
@@ -362,7 +367,7 @@ portal: si algo falla, se vuelve a poner el shortcode.
 
 ## Estado actual
 
-**v1.19.0** · esquema `EDU_DB_VERSION` 1.0.12. Desde la 1.14.0 los módulos dependen del plan contratado (licencia firmada, ver «Plan contratado»). Desde la 1.16.0 cada institución elige modo de calificación «por parciales» o «solo trimestre». Desde la 1.17.0 los parciales no ponderan: cada nota vale igual. Desde la 1.18.0 una materia propia se ofrece en todos los niveles o solo en uno (`subjects.sub_levels`, `NULL` = todos).
+**v1.19.1** · esquema `EDU_DB_VERSION` 1.0.12. Desde la 1.14.0 los módulos dependen del plan contratado (licencia firmada, ver «Plan contratado»). Desde la 1.16.0 cada institución elige modo de calificación «por parciales» o «solo trimestre». Desde la 1.17.0 los parciales no ponderan: cada nota vale igual. Desde la 1.18.0 una materia propia se ofrece en todos los niveles o solo en uno (`subjects.sub_levels`, `NULL` = todos).
 
 Fases 0–7 del plugin completas (calificaciones, tareas, comunicados, asistencia, PWA, cuentas,
 pagos Payphone, WhatsApp y exportes Mineduc), más la revisión de seguridad de julio de 2026.

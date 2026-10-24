@@ -25,13 +25,37 @@ class Edu_Modules {
 	const OPTION = 'edu_modules';
 
 	/**
+	 * Módulos desactivables y el módulo del que depende cada uno ('' = ninguno).
+	 *
+	 * Es lo único que necesita is_active(). Va aparte de catalog() porque
+	 * is_active() corre en plugins_loaded, antes de que WordPress permita
+	 * cargar traducciones: leer las claves desde catalog() disparaba el aviso
+	 * «_load_textdomain_just_in_time ... too early» de WordPress 6.7+.
+	 */
+	const MODULOS = array(
+		'tareas'      => '',
+		'entregas'    => 'tareas',
+		'comunicados' => '',
+		'asistencia'  => '',
+		'boletines'   => '',
+		'pagos'       => '',
+		'whatsapp'    => '',
+		'cuentas'     => '',
+		'exportes'    => '',
+		'pwa'         => '',
+		'textos'      => '',
+	);
+
+	/**
 	 * Catálogo de módulos desactivables. Lo que no está aquí es núcleo
 	 * (calificaciones, personas, pensum, auditoría) y no se puede apagar.
 	 *
-	 * @return array<string, array{label:string, desc:string}>
+	 * Las claves y dependencias salen de MODULOS; aquí solo van los textos.
+	 *
+	 * @return array<string, array{label:string, desc:string, requiere?:string}>
 	 */
 	public static function catalog(): array {
-		return array(
+		$catalogo = array(
 			'tareas'      => array(
 				'label' => __( 'Tareas', 'sistema-educativo' ),
 				'desc'  => __( 'El docente publica tareas, lecciones y pruebas y registra sus notas. Estudiantes y representantes las consultan.', 'sistema-educativo' ),
@@ -39,7 +63,6 @@ class Edu_Modules {
 			'entregas'    => array(
 				'label'    => __( 'Entregas del estudiante', 'sistema-educativo' ),
 				'desc'     => __( 'El estudiante sube sus trabajos con archivos y entrega mejoras. Requiere el módulo Tareas.', 'sistema-educativo' ),
-				'requiere' => 'tareas',
 			),
 			'comunicados' => array(
 				'label' => __( 'Comunicados', 'sistema-educativo' ),
@@ -78,6 +101,13 @@ class Edu_Modules {
 				'desc'  => __( 'Tab "Mis textos" en los portales. Requiere además el plugin de Flipbook activo.', 'sistema-educativo' ),
 			),
 		);
+
+		foreach ( self::MODULOS as $modulo => $requiere ) {
+			if ( '' !== $requiere ) {
+				$catalogo[ $modulo ]['requiere'] = $requiere;
+			}
+		}
+		return $catalogo;
 	}
 
 	/**
@@ -88,16 +118,16 @@ class Edu_Modules {
 	 * (Edu_Plan) y que Ajustes no lo haya apagado. Ajustes solo puede apagar.
 	 */
 	public static function is_active( string $modulo ): bool {
-		$catalogo = self::catalog();
-		if ( ! isset( $catalogo[ $modulo ] ) ) {
+		$en_catalogo = isset( self::MODULOS[ $modulo ] );
+		if ( ! $en_catalogo ) {
 			$activo = true;
 		} else {
 			$saved  = (array) get_option( self::OPTION, array() );
 			$activo = ! array_key_exists( $modulo, $saved ) || ! empty( $saved[ $modulo ] );
 
 			// Un módulo que depende de otro se apaga con él.
-			if ( $activo && ! empty( $catalogo[ $modulo ]['requiere'] ) ) {
-				$activo = self::is_active( $catalogo[ $modulo ]['requiere'] );
+			if ( $activo && '' !== self::MODULOS[ $modulo ] ) {
+				$activo = self::is_active( self::MODULOS[ $modulo ] );
 			}
 		}
 
@@ -117,7 +147,7 @@ class Edu_Modules {
 		 */
 		$activo = (bool) apply_filters( 'edu_module_active', $activo, $modulo );
 
-		return $activo && ( ! isset( $catalogo[ $modulo ] ) || Edu_Plan::permite( $modulo ) );
+		return $activo && ( ! $en_catalogo || Edu_Plan::permite( $modulo ) );
 	}
 
 	/**

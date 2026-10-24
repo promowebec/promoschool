@@ -13,9 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class Edu_Shortcode_Comunicados {
 
-	public static function register() {
-		add_shortcode( 'edu_mis_comunicados', array( __CLASS__, 'render' ) );
-	}
+	// Se registra en edu_bootstrap() con el nombre de la clase, sin cargarla.
 
 	public static function render( $atts ) {
 		if ( ! is_user_logged_in() ) {

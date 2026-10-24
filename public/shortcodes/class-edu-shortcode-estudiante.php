@@ -25,10 +25,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class Edu_Shortcode_Estudiante {
 
-	public static function register() {
-		add_shortcode( 'edu_portal_estudiante', array( __CLASS__, 'render' ) );
-		add_action( 'wp_ajax_edu_ack_announcement', array( __CLASS__, 'ajax_ack_announcement' ) );
-	}
+	// Se registra en edu_bootstrap() con el nombre de la clase, sin cargarla.
 
 	public static function ajax_ack_announcement() {
 		$id    = isset( $_POST['announcement_id'] ) ? (int) $_POST['announcement_id'] : 0;

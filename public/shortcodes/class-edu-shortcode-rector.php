@@ -25,9 +25,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class Edu_Shortcode_Rector {
 
-	public static function register() {
-		add_shortcode( 'edu_portal_rector', array( __CLASS__, 'render' ) );
-	}
+	// Se registra en edu_bootstrap() con el nombre de la clase, sin cargarla.
 
 	public static function render( $atts ) {
 		if ( ! is_user_logged_in() ) {
@@ -219,24 +217,32 @@ class Edu_Shortcode_Rector {
 			$month_start, $month_end, $institution_id
 		) );
 
-		// Avance de carga de notas por docente (grades_log)
+		// Avance de carga de notas por docente (grades_log).
+		// teachers no tiene institution_id: el docente es de la institución por sus
+		// asignaciones activas en grados de ella. Cuentan los componentes de esas
+		// asignaciones (su materia, trimestres de su período) en los que el docente
+		// registró al menos una nota. grades_log se lee una sola vez (tabla derivada):
+		// no tiene índice por component_id + registered_by.
 		$avance_docentes = $wpdb->get_results( $wpdb->prepare(
-			"SELECT t.id, u.display_name, COUNT(DISTINCT gl.component_id) AS componentes_cargados,
-			        (SELECT COUNT(*) FROM {$p}grade_components gc2
-			                INNER JOIN {$p}grade_subjects gs2 ON gs2.subject_id = gc2.subject_id
-			                INNER JOIN {$p}teacher_assignments ta2 ON ta2.subject_id = gs2.subject_id AND ta2.teacher_id = t.id) AS componentes_total
+			"SELECT t.id, u.display_name,
+			        COUNT(DISTINCT gc.id) AS componentes_total,
+			        COUNT(DISTINCT gl.component_id) AS componentes_cargados
 			 FROM {$p}teachers t
 			 INNER JOIN {$wpdb->users} u ON u.ID = t.user_id
-			 LEFT JOIN {$p}grades_log gl ON gl.registered_by = t.user_id
-			 WHERE t.institution_id = %d
-			 GROUP BY t.id
-			 ORDER BY componentes_cargados DESC
+			 INNER JOIN {$p}teacher_assignments ta ON ta.teacher_id = t.id AND ta.is_active = 1
+			 INNER JOIN {$p}grades g ON g.id = ta.grade_id AND g.institution_id = %d
+			 LEFT JOIN {$p}trimesters tr ON tr.period_id = ta.period_id
+			 LEFT JOIN {$p}grade_components gc ON gc.subject_id = ta.subject_id AND gc.trimester_id = tr.id
+			 LEFT JOIN (SELECT DISTINCT component_id, registered_by FROM {$p}grades_log) gl
+			        ON gl.component_id = gc.id AND gl.registered_by = t.user_id
+			 GROUP BY t.id, u.display_name
+			 ORDER BY componentes_cargados DESC, u.display_name
 			 LIMIT 20",
 			$institution_id
 		) );
 
 		// Comunicados enviados — filtramos por institución via:
-		// 1) docente remitente (teachers.institution_id),
+		// 1) docente remitente con asignación en un grado de la institución,
 		// 2) rector/otros usuarios con edu_institution_id en usermeta,
 		// 3) grado destino pertenece a la institución.
 		$comunicados = $wpdb->get_results( $wpdb->prepare(
