@@ -505,9 +505,9 @@ duplica** — devuelve `200` con el existente y `"reused": true` en vez de `201`
 | GET | `/assignments/{id}/submissions` 🔒 | `edu_create_assignment` |
 | POST | `/assignments/{id}/submissions` 🔒 | `edu_submit_assignment` (multipart) |
 | PUT | `/submissions/{id}/grade` 🔒 | `edu_grade_students` |
-| PUT | `/assignments/{id}/recovery-settings` 🔒 | `edu_create_assignment` |
-| POST | `/submissions/{id}/recovery` 🔒 | `edu_submit_assignment` |
-| PUT | `/submissions/{id}/recovery-grade` 🔒 | `edu_grade_students` |
+| PUT | `/assignments/{id}/recovery-settings` 🔒 | `edu_grade_students` \| `edu_view_all` — mejora, ver §8.5 |
+| POST | `/assignments/{id}/recovery` 🔒 | `edu_submit_assignment` (multipart) |
+| PUT | `/submissions/{id}/recovery-grade` 🔒 | `edu_grade_students` \| `edu_view_all` |
 | GET | `/files/{id}/link` 🔒 | según el padre (tarea o entrega) — devuelve URL firmada, §10 |
 
 `POST /assignments` acepta el campo unificado de v1.1.0:
@@ -733,6 +733,39 @@ Existe porque las tres reglas de integridad de la v1.11.0 cierran los atajos:
 El principio: **una nota con respaldo no se sustituye por una sin respaldo.** La que sale de
 calificar una entrega se apoya en el archivo que subió el estudiante; una tecleada en la grilla
 no se apoya en nada.
+
+### 8.5 Mejora de una tarea (v1.20.0)
+
+Segunda oportunidad que el docente abre sobre una tarea **cerrada**, con su propio plazo. En
+`grades_log` queda la **mejor** de las dos notas, normalizada a 0–10.
+
+1. `PUT /assignments/{id}/recovery-settings` con `allow_recovery` y `recovery_due_date`
+   (opcional). Sobre una tarea que no está cerrada responde `409 edu_assignment_not_available`.
+2. `POST /assignments/{id}/recovery` (multipart: `comment`, `files[]`). Solo un estudiante del
+   grado de la tarea (`403 edu_out_of_scope`), dentro del plazo (`409 edu_recovery_expired`) y
+   **una vez** (`409 edu_recovery_already_submitted`). Si nunca entregó la original, se crea la
+   entrega.
+3. `PUT /submissions/{id}/recovery-grade` con `recovery_score` y `recovery_feedback`. **Una vez**:
+   `409 edu_recovery_already_graded`.
+
+`GET /assignments/{id}/submissions` trae el estado de la mejora en cada entrega, y marca los
+archivos de la mejora con `is_recovery`:
+
+```json
+{
+  "id": 41, "student_id": 77, "status": "graded", "score": 6.00,
+  "recovery": {
+    "status": "graded", "comment": "Corregí el ejercicio 3",
+    "submitted_at": "2026-10-24T10:15:00-05:00", "score": 9.00, "feedback": "Bien"
+  },
+  "files": [
+    { "id": 90, "file_name": "tarea.pdf", "file_type": "pdf", "file_size": 20480, "is_recovery": false },
+    { "id": 91, "file_name": "mejora_tarea.pdf", "file_type": "pdf", "file_size": 22528, "is_recovery": true }
+  ]
+}
+```
+
+`recovery.status` ∈ `none` · `available` · `submitted` · `graded`.
 
 ### 8.3 `GET /students/{id}/component-breakdown` — de qué está hecha cada nota
 

@@ -217,13 +217,14 @@ class Edu_Submission_Controller {
 		$code = $error->get_error_code();
 
 		$fatales = array(
-			'forbidden'                => __( 'Sin permiso.', 'sistema-educativo' ),
-			'assignment_not_available' => __( 'Tarea no disponible.', 'sistema-educativo' ),
-			'recovery_not_available'   => __( 'Mejora no disponible.', 'sistema-educativo' ),
-			'recovery_expired'         => __( 'El plazo para la mejora ha vencido.', 'sistema-educativo' ),
-			'recovery_already_graded'  => __( 'Tu mejora ya fue calificada.', 'sistema-educativo' ),
-			'not_a_student'            => __( 'No se encontró el registro de estudiante.', 'sistema-educativo' ),
-			'out_of_scope'             => __( 'No puedes entregar esta tarea.', 'sistema-educativo' ),
+			'forbidden'                  => __( 'Sin permiso.', 'sistema-educativo' ),
+			'assignment_not_available'   => __( 'Tarea no disponible.', 'sistema-educativo' ),
+			'recovery_not_available'     => __( 'Mejora no disponible.', 'sistema-educativo' ),
+			'recovery_expired'           => __( 'El plazo para la mejora ha vencido.', 'sistema-educativo' ),
+			'recovery_already_graded'    => __( 'Tu mejora ya fue calificada.', 'sistema-educativo' ),
+			'recovery_already_submitted' => __( 'Ya entregaste la mejora.', 'sistema-educativo' ),
+			'not_a_student'              => __( 'No se encontró el registro de estudiante.', 'sistema-educativo' ),
+			'out_of_scope'               => __( 'No puedes entregar esta tarea.', 'sistema-educativo' ),
 		);
 
 		if ( isset( $fatales[ $code ] ) ) {

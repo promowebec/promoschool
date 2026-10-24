@@ -490,6 +490,19 @@ class Edu_Submission_Service {
 			return $student_id;
 		}
 
+		// Igual que en la entrega normal: el estudiante debe ser del grado de la tarea.
+		$in_grade = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$p}students WHERE id = %d AND grade_id = %d",
+				$student_id,
+				(int) $assignment->grade_id
+			)
+		);
+
+		if ( ! $in_grade ) {
+			return Edu_Service::out_of_scope();
+		}
+
 		$submission = $wpdb->get_row(
 			$wpdb->prepare(
 				"SELECT * FROM {$p}submissions WHERE assignment_id = %d AND student_id = %d",
@@ -502,6 +515,15 @@ class Edu_Submission_Service {
 			return Edu_Service::error(
 				'recovery_already_graded',
 				__( 'Tu mejora ya fue calificada.', 'sistema-educativo' ),
+				409
+			);
+		}
+
+		// La mejora también se entrega una vez, como la tarea original.
+		if ( $submission && 'submitted' === $submission->recovery_status ) {
+			return Edu_Service::error(
+				'recovery_already_submitted',
+				__( 'Ya entregaste la mejora. Espera la calificación del docente.', 'sistema-educativo' ),
 				409
 			);
 		}
@@ -574,6 +596,15 @@ class Edu_Submission_Service {
 		}
 
 		list( $submission, $assignment ) = $context;
+
+		// Como la entrega original, la mejora se califica una sola vez.
+		if ( 'graded' === $submission->recovery_status ) {
+			return Edu_Service::error(
+				'recovery_already_graded',
+				__( 'Esta mejora ya fue calificada.', 'sistema-educativo' ),
+				409
+			);
+		}
 
 		$recovery_score = Edu_Service::parse_score( $input['recovery_score'] ?? '' );
 		if ( null !== $recovery_score && ( $recovery_score < 0 || $recovery_score > (float) $assignment->max_score ) ) {

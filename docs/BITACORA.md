@@ -152,6 +152,40 @@ Vista de supervisión para el rector: por asignación académica muestra compone
 
 ## 2.bis · Entradas de bitácora
 
+### 2026-10-24 — Fase A: mejora de tareas en la app (v1.20.0)
+**Qué se hizo:** la app nueva alcanza al portal viejo en la mejora de tareas, el único hueco que
+les quedaba a docente y estudiante en el checklist B.6. El docente activa la mejora sobre una
+tarea cerrada (con plazo opcional), ve en cada entrega una fila de mejora con sus archivos y su
+comentario, y la califica. El estudiante la entrega aparte de la original y ve su nota. En la
+lista cuenta la mejor de las dos notas, que es la que queda en el registro. El representante
+ve el estado. La API ya tenía las tres rutas: faltaba que `GET /assignments/{id}/submissions`
+devolviera el estado de la mejora (objeto `recovery`) y separara sus archivos (`is_recovery`,
+que se deduce de la subcarpeta `recovery/`, sin exponer `file_url`).
+**Arreglos del servidor**, que también corrigen el portal viejo:
+- `submit_recovery()` no comprobaba que el estudiante fuera del grado de la tarea (sí lo hacía
+  la entrega normal): cualquier estudiante con el ID de una tarea con mejora abierta podía
+  crear una entrega en ella. Hueco de alcance de nivel 3.
+- La mejora se podía calificar más de una vez, y cada calificación reemplazaba la nota del
+  registro por `max(original, nueva)`: calificar 9 y luego 4 dejaba el 6 original y perdía
+  el 9. Ahora responde `recovery_already_graded`, como la entrega original.
+- La mejora se podía reenviar mientras esperaba calificación, y se sobrescribía. Ahora
+  responde `recovery_already_submitted`. El portal viejo no lo ofrecía, así que no cambia nada
+  visible allí.
+Prueba `tests/test-mejora-tareas.php` (17 comprobaciones; con el código anterior fallan 9).
+Suite: 21/21. Las plantillas compilan; la prueba de clics en el navegador con cuentas de
+docente y estudiante queda pendiente.
+**Archivos tocados:** `includes/services/class-edu-submission-service.php`,
+`includes/services/class-edu-activity-service.php`,
+`includes/controllers/class-edu-submission-controller.php` (mensaje del código nuevo),
+`public/spa/js/views/docente/tareas.js`, `public/spa/js/views/tareas.js`,
+`public/spa/css/app.css`, `sistema-educativo.php`, `docs/API_CONTRATO_V1.md` (§8.5; también
+se corrige la ruta de la entrega de mejora, que es `POST /assignments/{id}/recovery`, y la
+capability de `recovery-settings`), `docs/MANUAL_PANTALLAS.md` (B.6).
+**Cambios de esquema:** ninguno.
+**Riesgos / notas de despliegue:** solo se agregan campos a la respuesta de entregas, así que
+la API sigue siendo compatible. Los módulos JS se versionan por fecha de modificación: al
+subirlos, el navegador pide los nuevos.
+
 ### 2026-10-23 — Menos memoria: clases bajo demanda y traducciones a su hora (v1.19.1)
 **Qué se hizo:** consecuencia del incidente del 22 oct. El archivo principal hacía `require_once`
 de las 77 clases en cada visita, aunque la página no usara el plugin. Ahora
@@ -1700,6 +1734,7 @@ Las migraciones incrementales viven en `Edu_Activator::run_incremental_migration
 | 1.18.1 | (sin cambio de esquema) | Solo producción (giro22): arreglos de importación CSV del 21 oct sobre la 1.18.0, sin la Fase A. En el repositorio va dentro de la 1.19.0 |
 | 1.19.0 | (sin cambio de esquema) | Fase A: examen y proyecto en la app; el docente solo escribe notas en sus materias |
 | 1.19.1 | (sin cambio de esquema) | Clases bajo demanda (`Edu_Autoloader`), sin aviso de traducciones tempranas; portal rector: carga de notas por docente |
+| 1.20.0 | (sin cambio de esquema) | Mejora de tareas en la app (docente la activa y califica, estudiante la entrega); la mejora se entrega y se califica una vez, solo del grado de la tarea |
 
 ---
 

@@ -213,6 +213,8 @@
 /* Fila que se despliega al pulsarla */
 .edu-fila-abrible { cursor: pointer; }
 .edu-fila-abrible:hover { background: #f8fafc; }
+.edu-fila-mejora td { background: #fffbeb; border-top: 0; }
+.edu-mejora { margin-top: 16px; padding-top: 12px; border-top: 1px dashed #fcd34d; }
 .edu-detalle-tarea { margin: 0 0 10px; font-size: 13.5px; color: #475569; white-space: pre-line; }
 
 /* Adjuntos: botones discretos, pensados para ir bajo el nombre del alumno */

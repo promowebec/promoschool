@@ -660,10 +660,10 @@ marcar aquí cada hueco al cerrarlo. ✅ completo · 🟡 parcial · ❌ falta.
 | Docente | Inicio, Mis materias, Asistencia, Comunicados, Mis textos | ✅ | |
 | Docente | Calificaciones: grilla y componentes | ✅ | |
 | Docente | Calificaciones: examen final y proyecto | ✅ | 1.19.0 · `docente/sumativa.js` |
-| Docente | Tareas: configurar mejora/recuperación y calificar mejoras | ❌ | |
+| Docente | Tareas: configurar mejora/recuperación y calificar mejoras | ✅ | 1.20.0 · `docente/tareas.js` |
 | Estudiante | Inicio, Notas, Asistencia, Comunicados, Mis textos | ✅ | |
 | Estudiante | Tareas: entregar | ✅ | |
-| Estudiante | Tareas: entregar mejora | ❌ | |
+| Estudiante | Tareas: entregar mejora | ✅ | 1.20.0 · `tareas.js`; el representante ve el estado |
 | Representante | Selector de hijo, Inicio, Notas, Tareas, Asistencia, Comunicados, Boletines | ✅ | |
 | Representante | Pagos: pagar en línea (Payphone) | ❌ | hoy solo consulta |
 | Rector | Inicio, Comunicados | ✅ | sin detalle por destinatario |

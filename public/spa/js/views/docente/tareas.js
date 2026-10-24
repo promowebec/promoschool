@@ -40,6 +40,12 @@ export const VistaDocenteTareas = {
 		comentarios: {},
 		calificando: null,
 		devolviendo: null,
+
+		/** Mejora: configuración de la tarea y calificación por entrega. */
+		mejora: null,
+		notasMejora: {},
+		comentariosMejora: {},
+		calificandoMejora: null,
 	} ),
 
 	computed: {
@@ -259,6 +265,8 @@ export const VistaDocenteTareas = {
 			this.entregas = [];
 			this.notas = {};
 			this.comentarios = {};
+			this.notasMejora = {};
+			this.comentariosMejora = {};
 			this.error = null;
 			this.aviso = '';
 			this.modo = 'entregas';
@@ -269,6 +277,8 @@ export const VistaDocenteTareas = {
 				this.entregas.forEach( ( s ) => {
 					this.notas[ s.id ] = s.score === null || s.score === undefined ? '' : String( s.score );
 					this.comentarios[ s.id ] = s.feedback || '';
+					this.notasMejora[ s.id ] = '';
+					this.comentariosMejora[ s.id ] = '';
 				} );
 			} catch ( e ) {
 				this.error = e;
@@ -327,6 +337,98 @@ export const VistaDocenteTareas = {
 			} finally {
 				this.calificando = null;
 			}
+		},
+
+		/* ── Mejora ────────────────────────────────────────────────── */
+
+		/**
+		 * La mejora solo se abre sobre una tarea cerrada: es una segunda
+		 * oportunidad con su propio plazo, no una prórroga de la original. En
+		 * el registro queda la mejor de las dos notas.
+		 */
+		configurarMejora( tarea ) {
+			this.aviso = '';
+			this.error = null;
+			this.mejora = {
+				tarea,
+				allow_recovery: !! tarea.allow_recovery,
+				recovery_due_date: tarea.recovery_due_date ? tarea.recovery_due_date.slice( 0, 16 ) : '',
+			};
+			this.modo = 'mejora';
+		},
+
+		async guardarMejora() {
+			if ( this.guardando ) return;
+
+			this.guardando = true;
+			this.error = null;
+
+			try {
+				await eduApi.put( `/assignments/${ this.mejora.tarea.id }/recovery-settings`, {
+					allow_recovery: this.mejora.allow_recovery ? 1 : 0,
+					recovery_due_date: this.mejora.recovery_due_date,
+				} );
+
+				this.aviso = this.mejora.allow_recovery ? 'Mejora habilitada.' : 'Mejora desactivada.';
+				this.modo = 'lista';
+				await this.cargar();
+			} catch ( e ) {
+				this.error = e;
+			} finally {
+				this.guardando = false;
+			}
+		},
+
+		/** La fila de mejora aparece si está habilitada o si alguien ya la usó. */
+		conMejora( entrega ) {
+			return !! this.tareaActiva?.allow_recovery || 'none' !== ( entrega.recovery?.status || 'none' );
+		},
+
+		archivosOriginales( entrega ) {
+			return ( entrega.files || [] ).filter( ( a ) => ! a.is_recovery );
+		},
+
+		archivosMejora( entrega ) {
+			return ( entrega.files || [] ).filter( ( a ) => a.is_recovery );
+		},
+
+		/** Como la original, la mejora se califica una sola vez. */
+		puedeCalificarMejora( entrega ) {
+			return !! this.tareaActiva?.allow_recovery && 'graded' !== entrega.recovery?.status;
+		},
+
+		async calificarMejora( entrega ) {
+			if ( this.calificandoMejora ) return;
+
+			this.calificandoMejora = entrega.id;
+			this.error = null;
+
+			try {
+				await eduApi.put( `/submissions/${ entrega.id }/recovery-grade`, {
+					recovery_score: this.notasMejora[ entrega.id ],
+					recovery_feedback: this.comentariosMejora[ entrega.id ],
+				} );
+
+				await this.verEntregas( this.tareaActiva );
+				this.aviso = 'Mejora calificada. En el registro queda la mejor de las dos notas.';
+			} catch ( e ) {
+				this.error = e;
+			} finally {
+				this.calificandoMejora = null;
+			}
+		},
+
+		mejoraTexto( estado ) {
+			return {
+				none: 'Sin mejora',
+				available: 'Mejora sin entregar',
+				submitted: 'Mejora entregada',
+				graded: 'Mejora calificada',
+			}[ estado ] || estado;
+		},
+
+		mejoraTono( estado ) {
+			return { available: 'neutro', submitted: 'info', graded: 'ok' }[ estado ] || 'neutro';
 		},
 
 		estadoTono( estado ) {
@@ -405,7 +507,12 @@ export const VistaDocenteTareas = {
 										</div>
 									</td>
 									<td>{{ formatDate(t.due_date, true) }}</td>
-									<td><edu-badge :texto="estadoTexto(t.status)" :tono="estadoTono(t.status)" /></td>
+									<td>
+										<edu-badge :texto="estadoTexto(t.status)" :tono="estadoTono(t.status)" />
+										<div v-if="t.allow_recovery" class="edu-small edu-muted">
+											▲ Mejora activa<template v-if="t.recovery_due_date"> hasta {{ formatDate(t.recovery_due_date, true) }}</template>
+										</div>
+									</td>
 									<td class="edu-td-num">
 										{{ t.graded_count }} / {{ t.submissions_count }}
 									</td>
@@ -414,6 +521,9 @@ export const VistaDocenteTareas = {
 										<button v-if="t.status !== 'closed'" class="edu-btn" @click="editar(t)">Editar</button>
 										<button v-if="t.status === 'draft'" class="edu-btn" @click="accion(t, 'publish')">Publicar</button>
 										<button v-if="t.status === 'published'" class="edu-btn" @click="accion(t, 'close')">Cerrar</button>
+										<button v-if="t.status === 'closed'" class="edu-btn" @click="configurarMejora(t)">
+											{{ t.allow_recovery ? 'Configurar mejora' : 'Activar mejora' }}
+										</button>
 									</td>
 								</tr>
 							</tbody>
@@ -514,6 +624,34 @@ export const VistaDocenteTareas = {
 			</div>
 		</edu-card>
 
+		<!-- ── Mejora ────────────────────────────────────────────── -->
+		<edu-card v-else-if="modo === 'mejora'" :titulo="'Mejora · ' + mejora.tarea.title">
+			<div class="edu-form">
+				<p class="edu-muted edu-small">
+					Los estudiantes pueden volver a entregar la actividad. En el registro
+					de calificaciones se conserva la mejor nota entre la original y la mejora.
+				</p>
+
+				<label class="edu-check">
+					<input type="checkbox" v-model="mejora.allow_recovery">
+					<span>Activar mejora</span>
+				</label>
+
+				<label v-if="mejora.allow_recovery">
+					<span>Plazo para entregarla</span>
+					<input class="edu-input" type="datetime-local" v-model="mejora.recovery_due_date">
+					<span class="edu-muted edu-small">Sin fecha, queda abierta hasta que la desactives.</span>
+				</label>
+
+				<div class="edu-barra-guardar">
+					<button class="edu-btn" @click="modo = 'lista'">Cancelar</button>
+					<button class="edu-btn edu-btn-primary" :disabled="guardando" @click="guardarMejora">
+						{{ guardando ? 'Guardando…' : 'Guardar' }}
+					</button>
+				</div>
+			</div>
+		</edu-card>
+
 		<!-- ── Entregas ──────────────────────────────────────────── -->
 		<template v-else-if="modo === 'entregas'">
 			<edu-card :titulo="'Entregas · ' + tareaActiva.title">
@@ -537,11 +675,12 @@ export const VistaDocenteTareas = {
 							</tr>
 						</thead>
 						<tbody>
-							<tr v-for="s in entregas" :key="s.id">
+							<template v-for="s in entregas" :key="s.id">
+							<tr>
 								<td class="edu-col-alumno">
 									{{ s.apellidos }} {{ s.nombres }}
-									<div v-if="s.files && s.files.length" class="edu-acciones-archivos">
-										<button v-for="a in s.files" :key="a.id"
+									<div v-if="archivosOriginales(s).length" class="edu-acciones-archivos">
+										<button v-for="a in archivosOriginales(s)" :key="a.id"
 										        class="edu-btn edu-btn-archivo"
 										        :disabled="bajando === a.id"
 										        @click="descargar(a, 'submission')">
@@ -575,6 +714,42 @@ export const VistaDocenteTareas = {
 									</button>
 								</td>
 							</tr>
+
+							<tr v-if="conMejora(s)" class="edu-fila-mejora">
+								<td class="edu-col-alumno">
+									<span class="edu-small">▲ Mejora</span>
+									<div v-if="archivosMejora(s).length" class="edu-acciones-archivos">
+										<button v-for="a in archivosMejora(s)" :key="a.id"
+										        class="edu-btn edu-btn-archivo"
+										        :disabled="bajando === a.id"
+										        @click="descargar(a, 'submission')">
+											📎 {{ a.file_name }}
+										</button>
+									</div>
+									<div v-if="s.recovery.comment" class="edu-muted edu-small">{{ s.recovery.comment }}</div>
+								</td>
+								<td><edu-badge :texto="mejoraTexto(s.recovery.status)" :tono="mejoraTono(s.recovery.status)" /></td>
+								<td class="edu-muted edu-small">{{ formatDate(s.recovery.submitted_at, true) }}</td>
+								<td class="edu-td-num">
+									<input v-if="puedeCalificarMejora(s)" class="edu-nota-input" type="text"
+									       inputmode="decimal" placeholder="—" v-model="notasMejora[s.id]">
+									<strong v-else-if="s.recovery.status === 'graded'">{{ formatScore(s.recovery.score) }}</strong>
+								</td>
+								<td>
+									<input v-if="puedeCalificarMejora(s)" class="edu-input" type="text"
+									       placeholder="Retroalimentación de la mejora" v-model="comentariosMejora[s.id]">
+									<span v-else class="edu-muted edu-small">{{ s.recovery.feedback || '—' }}</span>
+								</td>
+								<td class="edu-td-right">
+									<button v-if="puedeCalificarMejora(s)" class="edu-btn edu-btn-primary"
+									        :disabled="calificandoMejora === s.id"
+									        title="En el registro queda la mejor nota entre la original y la mejora."
+									        @click="calificarMejora(s)">
+										{{ calificandoMejora === s.id ? '…' : 'Calificar mejora' }}
+									</button>
+								</td>
+							</tr>
+							</template>
 						</tbody>
 					</table>
 				</div>

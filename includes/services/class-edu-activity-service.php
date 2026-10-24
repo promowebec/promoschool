@@ -252,6 +252,13 @@ class Edu_Activity_Service {
 				'score'        => Edu_Api::decimal( $row->score ),
 				'feedback'     => $row->feedback,
 				'graded_at'    => Edu_Api::date( $row->graded_at ),
+				'recovery'     => array(
+					'status'       => $row->recovery_status ?? 'none',
+					'comment'      => $row->recovery_comment ?? null,
+					'submitted_at' => Edu_Api::date( $row->recovery_submitted_at ?? null ),
+					'score'        => Edu_Api::decimal( $row->recovery_score ?? null ),
+					'feedback'     => $row->recovery_feedback ?? null,
+				),
 				'files'        => array(),
 			);
 		}
@@ -281,7 +288,7 @@ class Edu_Activity_Service {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT id, submission_id, file_name, file_type, file_size
+				"SELECT id, submission_id, file_url, file_name, file_type, file_size
 				 FROM {$wpdb->prefix}edu_submission_files
 				 WHERE submission_id IN ($placeholders)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$ids
@@ -291,11 +298,14 @@ class Edu_Activity_Service {
 		$por_entrega = array();
 		foreach ( (array) $rows as $row ) {
 			// Nunca se devuelve file_url: las descargas van por URL firmada (§10).
+			// Solo se usa para saber si el archivo es de la mejora, que se guarda
+			// en la subcarpeta recovery/ de la entrega.
 			$por_entrega[ (int) $row->submission_id ][] = array(
-				'id'        => (int) $row->id,
-				'file_name' => $row->file_name,
-				'file_type' => $row->file_type,
-				'file_size' => (int) $row->file_size,
+				'id'          => (int) $row->id,
+				'file_name'   => $row->file_name,
+				'file_type'   => $row->file_type,
+				'file_size'   => (int) $row->file_size,
+				'is_recovery' => false !== strpos( (string) $row->file_url, '/recovery/' ),
 			);
 		}
 

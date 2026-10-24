@@ -24,6 +24,13 @@ export const VistaTareas = {
 		enviando: false,
 		errorEntrega: null,
 		entregada: false,
+
+		/* Formulario de mejora, aparte del de la entrega original. */
+		comentarioMejora: '',
+		archivosMejora: [],
+		enviandoMejora: false,
+		errorMejora: null,
+		mejoraEnviada: false,
 	} ),
 
 	computed: {
@@ -133,8 +140,91 @@ export const VistaTareas = {
 			return { texto: 'Pendiente', tono: 'neutro' };
 		},
 
+		/**
+		 * La nota que cuenta: con la mejora calificada, la mejor de las dos,
+		 * que es la que el servidor dejó en el registro de calificaciones.
+		 */
 		nota( tarea ) {
-			return this.entregas[ tarea.id ]?.score ?? null;
+			const e = this.entregas[ tarea.id ];
+			if ( ! e ) return null;
+
+			const original = e.score ?? null;
+			const mejora = 'graded' === e.recovery?.status ? e.recovery.score ?? null : null;
+
+			if ( mejora === null ) return original;
+			if ( original === null ) return mejora;
+
+			return Math.max( original, mejora );
+		},
+
+		/* ── Mejora ────────────────────────────────────────────────── */
+
+		estadoMejora( tarea ) {
+			return this.miEntrega( tarea )?.recovery?.status || 'none';
+		},
+
+		mejoraVencida( tarea ) {
+			return !! tarea.recovery_due_date && new Date( tarea.recovery_due_date ) < new Date();
+		},
+
+		/**
+		 * La mejora se entrega una vez, dentro de su plazo. Se puede entregar
+		 * aunque la original no se haya entregado: el servidor crea la entrega.
+		 */
+		puedeMejorar( tarea ) {
+			if ( this.esPadre || ! this.conEntregas || ! tarea.allow_recovery ) return false;
+			if ( this.mejoraVencida( tarea ) ) return false;
+
+			return ! [ 'submitted', 'graded' ].includes( this.estadoMejora( tarea ) );
+		},
+
+		archivosOriginales( tarea ) {
+			return ( this.miEntrega( tarea )?.files || [] ).filter( ( a ) => ! a.is_recovery );
+		},
+
+		archivosDeMejora( tarea ) {
+			return ( this.miEntrega( tarea )?.files || [] ).filter( ( a ) => a.is_recovery );
+		},
+
+		elegirArchivosMejora( evento ) {
+			this.archivosMejora = Array.from( evento.target.files || [] );
+		},
+
+		quitarArchivoMejora( indice ) {
+			this.archivosMejora.splice( indice, 1 );
+		},
+
+		async entregarMejora( tarea ) {
+			if ( this.enviandoMejora ) return;
+
+			if ( ! this.archivosMejora.length && ! this.comentarioMejora.trim() ) {
+				this.errorMejora = { message: 'Adjunta un archivo o escribe un comentario antes de enviar la mejora.' };
+				return;
+			}
+
+			this.enviandoMejora = true;
+			this.errorMejora = null;
+			this.mejoraEnviada = false;
+
+			try {
+				await eduApi.postForm(
+					`/assignments/${ tarea.id }/recovery`,
+					{ comment: this.comentarioMejora },
+					this.archivosMejora
+				);
+
+				const lista = await eduApi.get( `/assignments/${ tarea.id }/submissions` ).catch( () => [] );
+				const mia = ( lista || [] ).find( ( s ) => s.student_id === store.studentId );
+				if ( mia ) this.entregas[ tarea.id ] = mia;
+
+				this.comentarioMejora = '';
+				this.archivosMejora = [];
+				this.mejoraEnviada = true;
+			} catch ( e ) {
+				this.errorMejora = e;
+			} finally {
+				this.enviandoMejora = false;
+			}
 		},
 
 		vencida( tarea ) {
@@ -167,6 +257,10 @@ export const VistaTareas = {
 			this.archivos = [];
 			this.errorEntrega = null;
 			this.entregada = false;
+			this.comentarioMejora = '';
+			this.archivosMejora = [];
+			this.errorMejora = null;
+			this.mejoraEnviada = false;
 		},
 
 		/** La entrega propia de esta tarea, si ya existe. */
@@ -352,6 +446,9 @@ export const VistaTareas = {
 									</td>
 									<td>
 										<edu-badge :texto="estadoDe(t).texto" :tono="estadoDe(t).tono" />
+										<div v-if="puedeMejorar(t)" class="edu-small edu-muted">▲ Mejora disponible</div>
+										<div v-else-if="estadoMejora(t) === 'submitted'" class="edu-small edu-muted">▲ Mejora enviada</div>
+										<div v-else-if="estadoMejora(t) === 'graded'" class="edu-small edu-muted">▲ Mejora calificada</div>
 									</td>
 									<td class="edu-td-num">
 										<template v-if="nota(t) !== null">
@@ -389,16 +486,16 @@ export const VistaTareas = {
 												<div v-if="miEntrega(t)" class="edu-entrega-actual">
 													<p class="edu-small">
 														<edu-badge :texto="estadoDe(t).texto" :tono="estadoDe(t).tono" />
-														<span class="edu-muted">
+														<span v-if="miEntrega(t).submitted_at" class="edu-muted">
 															Enviada el {{ formatDate(miEntrega(t).submitted_at, true) }}
 														</span>
 													</p>
 													<p v-if="miEntrega(t).comment" class="edu-detalle-tarea">
 														{{ miEntrega(t).comment }}
 													</p>
-													<div v-if="miEntrega(t).files && miEntrega(t).files.length"
+													<div v-if="archivosOriginales(t).length"
 													     class="edu-acciones-archivos">
-														<button v-for="a in miEntrega(t).files" :key="a.id"
+														<button v-for="a in archivosOriginales(t)" :key="a.id"
 														        class="edu-btn edu-btn-archivo"
 														        :disabled="bajando === a.id"
 														        @click.stop="descargarEntrega(a)">
@@ -467,6 +564,101 @@ export const VistaTareas = {
 												<!-- Fuera del formulario: al entregar, el formulario desaparece. -->
 												<div v-if="entregada" class="edu-aviso edu-aviso-ok">
 													Entrega enviada correctamente.
+												</div>
+
+												<div v-if="t.allow_recovery || estadoMejora(t) !== 'none'" class="edu-mejora">
+													<h4 class="edu-entrega-titulo">▲ Mejora</h4>
+
+													<template v-if="estadoMejora(t) === 'graded'">
+														<p class="edu-small">
+															Nota de la mejora:
+															<strong>{{ formatScore(miEntrega(t).recovery.score) }}</strong>
+															<span class="edu-muted">/ {{ formatScore(t.max_score) }}</span>
+															· cuenta la mejor de las dos notas.
+														</p>
+														<p v-if="miEntrega(t).recovery.feedback" class="edu-detalle-tarea">
+															{{ miEntrega(t).recovery.feedback }}
+														</p>
+													</template>
+
+													<template v-else-if="estadoMejora(t) === 'submitted'">
+														<p class="edu-small">
+															<edu-badge texto="Mejora enviada" tono="info" />
+															<span class="edu-muted">
+																el {{ formatDate(miEntrega(t).recovery.submitted_at, true) }} · esperando la calificación del docente.
+															</span>
+														</p>
+														<p v-if="miEntrega(t).recovery.comment" class="edu-detalle-tarea">
+															{{ miEntrega(t).recovery.comment }}
+														</p>
+													</template>
+
+													<div v-if="archivosDeMejora(t).length" class="edu-acciones-archivos">
+														<button v-for="a in archivosDeMejora(t)" :key="a.id"
+														        class="edu-btn edu-btn-archivo"
+														        :disabled="bajando === a.id"
+														        @click.stop="descargarEntrega(a)">
+															📎 {{ a.file_name }} · {{ pesoLegible(a.file_size) }}
+														</button>
+													</div>
+
+													<form v-if="puedeMejorar(t)" class="edu-form edu-entrega-form"
+													      @submit.prevent="entregarMejora(t)">
+														<p class="edu-muted edu-small">
+															Tu docente habilitó una mejora para esta tarea<template v-if="t.recovery_due_date">
+															hasta el <strong>{{ formatDate(t.recovery_due_date, true) }}</strong></template>.
+															Se conservará la mejor nota entre la original y la mejora.
+														</p>
+
+														<label>
+															<span>Comentario para el docente</span>
+															<textarea class="edu-input" rows="3"
+															          v-model="comentarioMejora"
+															          placeholder="Describe tu mejora"></textarea>
+														</label>
+
+														<label>
+															<span>Archivos de la mejora</span>
+															<input class="edu-input" type="file" multiple
+															       @change="elegirArchivosMejora">
+														</label>
+
+														<ul v-if="archivosMejora.length" class="edu-lista edu-small">
+															<li v-for="(a, i) in archivosMejora" :key="a.name + i">
+																📎 {{ a.name }} · {{ pesoLegible(a.size) }}
+																<button type="button" class="edu-enlace"
+																        @click="quitarArchivoMejora(i)">quitar</button>
+															</li>
+														</ul>
+
+														<div v-if="errorMejora" class="edu-texto-error edu-small">
+															{{ errorMejora.message || 'No se pudo enviar la mejora.' }}
+														</div>
+
+														<p class="edu-muted edu-small">
+															La mejora se entrega una sola vez. Revisa los archivos antes de enviar.
+														</p>
+
+														<div class="edu-acciones">
+															<button type="submit" class="edu-btn edu-btn-primary"
+															        :disabled="enviandoMejora">
+																{{ enviandoMejora ? 'Enviando…' : 'Enviar mejora' }}
+															</button>
+														</div>
+													</form>
+
+													<p v-else-if="t.allow_recovery && mejoraVencida(t) && !['submitted','graded'].includes(estadoMejora(t))"
+													   class="edu-aviso edu-aviso-cerrado">
+														El plazo para entregar la mejora ya venció.
+													</p>
+													<p v-else-if="esPadre && estadoMejora(t) !== 'submitted' && estadoMejora(t) !== 'graded'"
+													   class="edu-muted edu-small">
+														Hay una mejora habilitada; tu representado todavía no la entrega.
+													</p>
+
+													<div v-if="mejoraEnviada" class="edu-aviso edu-aviso-ok">
+														Mejora enviada. El docente la calificará pronto.
+													</div>
 												</div>
 											</div>
 										</template>
