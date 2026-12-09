@@ -152,6 +152,71 @@ Vista de supervisión para el rector: por asignación académica muestra compone
 
 ## 2.bis · Entradas de bitácora
 
+### 2026-10-24 — Fase A: el portal docente de la app alcanza al viejo (v1.21.0)
+**Qué se hizo:** el usuario notó que la app del docente no estaba igual que el portal, aunque
+el checklist B.6 lo daba por completo. Se comparó pantalla por pantalla y faltaba:
+- **Inicio:** próximas entregas (con «vence mañana», «venció hace 2 días»), alertas de
+  estudiantes y acciones rápidas. «Crear nueva tarea» abre el formulario (`#/tareas?nueva=1`).
+- **Tareas:** botón eliminar (con confirmación), la lista de quién **no entregó** y el
+  comentario que el estudiante escribió al entregar.
+- **Asistencia:** toma por materia (además de la general) y el resumen del mes con % de
+  asistencia, que calcula el servidor.
+- **Comunicados:** casilla de WhatsApp (si el módulo está activo), materia de referencia que se
+  antepone al asunto como en el portal, y la columna «Para» en los enviados.
+Servidor (todo aditivo, contrato §8.7): `submissions( $id, array( 'include_pending' ) )`,
+`attendance()` con `month` por estudiante, `dashboard_docente()` con `proximas` y `alertas`, y
+`whatsapp_omitted` también cuando no hay proveedor.
+**Arreglos de paso:**
+- `Edu_Attendance_Service::save()` aceptaba asistencia por materia de **cualquier** materia de
+  la institución: un docente podía registrar asistencia en una materia que no dicta. Ahora exige
+  `teacher_has_assignment()` (nivel 3). El portal viejo pasa por el mismo servicio.
+- Las alertas de notas bajas del portal viejo miraban todas las materias del grado y todos los
+  períodos; las de la app solo las materias del docente en el período activo.
+**Deuda encontrada:** «Notificar a padres» al crear una tarea solo guarda
+`assignments.notify_parents`; ningún código envía el aviso, ni en el portal ni en wp-admin. No
+se llevó a la app para no prometer algo que no ocurre. Si se quiere, va como trabajo aparte
+(encolar comunicado/WhatsApp al publicar la tarea).
+Prueba `tests/test-docente-paridad.php` (18 comprobaciones). Suite: 23/23; 20 plantillas compilan.
+**Archivos tocados:** `includes/services/class-edu-activity-service.php`,
+`includes/services/class-edu-report-service.php`,
+`includes/services/class-edu-attendance-service.php`,
+`includes/services/class-edu-announcement-service.php`,
+`includes/api/routes/class-edu-api-activity-routes.php`,
+`public/spa/js/views/docente/{inicio,tareas,asistencia,comunicados}.js`,
+`public/spa/css/app.css`, docs.
+**Cambios de esquema:** ninguno.
+
+### 2026-10-24 — Fase A: pago en línea del representante en la app (v1.21.0)
+**Qué se hizo:** el representante paga sus cuotas con Payphone desde la app, como en el portal
+viejo. En «Pagos», cada cuota pendiente o vencida de su hijo tiene el botón «Pagar en línea»
+(solo si Payphone está configurado); al volver de Payphone la app pide al servidor que confirme
+y muestra «Pago recibido», «rechazado» o «todavía no confirmado».
+Dos rutas nuevas: `POST /payments/{id}/pay` y `POST /payments/{id}/confirm` (contrato §8.6;
+sustituyen a la `init` que el contrato tenía planeada). La lógica pasa a
+`Edu_Payment_Service::start_online()` / `confirm_online()`, y `confirm_and_mark_paid()` se
+muda del controller al servicio: el webhook y el retorno del portal viejo delegan en él, así
+que la regla «solo se marca pagado si Payphone lo confirma» sigue existiendo una sola vez.
+`GET /payments` agrega `can_pay_online`.
+**Mejoras de paso:** el pago Payphone confirmado ahora queda en la auditoría (`pago_payphone`),
+también el que llega por webhook o por el portal viejo; antes solo se auditaba el registro
+manual. El inicio del pago también se audita. La referencia dice «Matricula» cuando lo es (el
+portal viejo pone siempre «Pension»).
+Prueba `tests/test-pago-en-linea.php` (21 comprobaciones, Payphone simulado con
+`pre_http_request`: no sale a internet). Suite: 22/22. Falta el pago real en el navegador.
+**Archivos tocados:** `includes/services/class-edu-payment-service.php`,
+`includes/controllers/class-edu-payment-controller.php`,
+`includes/services/class-edu-activity-service.php`,
+`includes/api/routes/class-edu-api-report-routes.php`, `modules/pagos/class-edu-payphone.php`
+(`is_configured()`), `public/spa/js/views/pagos.js`, `public/spa/css/app.css`,
+`sistema-educativo.php`, `docs/API_CONTRATO_V1.md` (§7.8 y §8.6), `docs/MANUAL_PANTALLAS.md` (B.6).
+**Cambios de esquema:** ninguno.
+**Riesgos / notas de despliegue:** el retorno depende de que la URL de respuesta configurada en
+el portal de Payphone sea el webhook (`/wp-json/edu/v1/payphone/webhook`), igual que para el
+portal viejo. Si se configuró apuntando a la página del portal del representante, quien pague
+desde la app volverá al portal viejo: el pago se confirma igual (allí o por el webhook), pero
+conviene revisarlo antes de anunciarlo. Como el resto de la app, se prueba primero con un pago
+real pequeño.
+
 ### 2026-10-24 — Fase A: mejora de tareas en la app (v1.20.0)
 **Qué se hizo:** la app nueva alcanza al portal viejo en la mejora de tareas, el único hueco que
 les quedaba a docente y estudiante en el checklist B.6. El docente activa la mejora sobre una
@@ -1735,6 +1800,7 @@ Las migraciones incrementales viven en `Edu_Activator::run_incremental_migration
 | 1.19.0 | (sin cambio de esquema) | Fase A: examen y proyecto en la app; el docente solo escribe notas en sus materias |
 | 1.19.1 | (sin cambio de esquema) | Clases bajo demanda (`Edu_Autoloader`), sin aviso de traducciones tempranas; portal rector: carga de notas por docente |
 | 1.20.0 | (sin cambio de esquema) | Mejora de tareas en la app (docente la activa y califica, estudiante la entrega); la mejora se entrega y se califica una vez, solo del grado de la tarea |
+| 1.21.0 | (sin cambio de esquema) | Pago en línea del representante en la app (Payphone); portal docente de la app completo (inicio, tareas, asistencia por materia y resumen, comunicados) |
 
 ---
 

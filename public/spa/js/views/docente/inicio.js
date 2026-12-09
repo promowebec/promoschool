@@ -44,6 +44,24 @@ export const VistaDocenteInicio = {
 		gradosSinTomar() {
 			return this.asistenciaHoy.filter( ( g ) => ! g.tomada );
 		},
+
+		proximas() {
+			return this.datos?.proximas || [];
+		},
+
+		alertas() {
+			return this.datos?.alertas || [];
+		},
+
+		/** Acciones rápidas, solo de los módulos activos. */
+		acciones() {
+			return [
+				{ ruta: 'asistencia', texto: '✅ Tomar asistencia de hoy', modulo: 'asistencia' },
+				{ ruta: 'tareas?nueva=1', texto: '➕ Crear nueva tarea', modulo: 'tareas' },
+				{ ruta: 'calificaciones', texto: '📝 Ingresar notas' },
+				{ ruta: 'comunicados', texto: '📣 Enviar comunicado', modulo: 'comunicados' },
+			].filter( ( a ) => ! a.modulo || moduleActive( a.modulo ) );
+		},
 	},
 
 	mounted() {
@@ -72,6 +90,23 @@ export const VistaDocenteInicio = {
 
 		ir( ruta ) {
 			window.location.hash = '#/' + ruta;
+		},
+
+		/** «vence mañana», «venció hace 2 días»… y su tono. */
+		vence( fecha ) {
+			if ( ! fecha ) return { texto: 'Sin fecha', tono: 'neutro' };
+
+			const hoy = new Date();
+			hoy.setHours( 0, 0, 0, 0 );
+			const dia = new Date( fecha );
+			dia.setHours( 0, 0, 0, 0 );
+			const d = Math.round( ( dia - hoy ) / 86400000 );
+
+			if ( d < 0 ) return { texto: `venció hace ${ -d } día${ -d === 1 ? '' : 's' }`, tono: 'malo' };
+			if ( d === 0 ) return { texto: 'vence hoy', tono: 'malo' };
+			if ( d === 1 ) return { texto: 'vence mañana', tono: 'aviso' };
+			if ( d <= 3 ) return { texto: `vence en ${ d } días`, tono: 'aviso' };
+			return { texto: `en ${ d } días`, tono: 'neutro' };
 		},
 
 		formatDate,
@@ -130,6 +165,40 @@ export const VistaDocenteInicio = {
 				</edu-card>
 			</div>
 
+			<div class="edu-spa-cols">
+				<edu-card v-if="moduleActive('tareas')" titulo="Próximas entregas">
+					<edu-empty v-if="!proximas.length" texto="No hay tareas publicadas próximas." />
+					<ul v-else class="edu-lista">
+						<li v-for="t in proximas" :key="t.assignment_id">
+							<span>
+								<strong>{{ t.title }}</strong>
+								<span class="edu-muted"> · {{ t.subject_name }} · {{ t.grade_name }}</span>
+							</span>
+							<edu-badge :texto="vence(t.due_date).texto" :tono="vence(t.due_date).tono" />
+						</li>
+					</ul>
+				</edu-card>
+
+				<edu-card titulo="Alertas de estudiantes">
+					<edu-empty v-if="!alertas.length" texto="✓ Sin alertas activas." />
+					<ul v-else class="edu-lista">
+						<li v-for="(a, i) in alertas" :key="i">
+							<span>
+								<span :class="a.tipo === 'faltas' ? 'edu-punto edu-punto-malo' : 'edu-punto edu-punto-aviso'"></span>
+								{{ a.apellidos }} {{ a.nombres }}
+							</span>
+							<span class="edu-muted edu-small">{{ a.detalle }}</span>
+						</li>
+					</ul>
+				</edu-card>
+			</div>
+
+			<edu-card titulo="Acciones rápidas">
+				<div class="edu-acciones">
+					<button v-for="a in acciones" :key="a.ruta" class="edu-btn" @click="ir(a.ruta)">{{ a.texto }}</button>
+				</div>
+			</edu-card>
+
 			<edu-card titulo="Mis materias">
 				<edu-empty v-if="!asignaciones.length" texto="No tienes asignaciones activas." />
 				<div v-else class="edu-table-wrap">
@@ -153,6 +222,6 @@ export const VistaDocenteInicio = {
 	</div>`,
 
 	setup() {
-		return { store };
+		return { store, moduleActive };
 	},
 };

@@ -73,6 +73,19 @@ class Edu_Api_Report_Routes {
 			);
 		}
 
+		// Pago en línea del representante: solo cuotas de sus hijos (lo valida el servicio).
+		foreach ( array( 'pay', 'confirm' ) as $action ) {
+			register_rest_route(
+				$ns,
+				'/payments/(?P<id>\d+)/' . $action,
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => array( __CLASS__, 'payment_' . $action ),
+					'permission_callback' => Edu_Api::require_cap( 'edu_view_child_grades' ),
+				)
+			);
+		}
+
 		/* ── Reportes ────────────────────────────────────────────────── */
 
 		register_rest_route(
@@ -253,6 +266,40 @@ class Edu_Api_Report_Routes {
 					'payment_id'     => (int) $request['id'],
 					'payment_method' => (string) $request->get_param( 'payment_method' ),
 					'payment_ref'    => (string) $request->get_param( 'payment_ref' ),
+				)
+			)
+		);
+	}
+
+	public static function payment_pay( WP_REST_Request $request ) {
+		$ready = self::ready( $request, 'pagos' );
+		if ( is_wp_error( $ready ) ) {
+			return $ready;
+		}
+
+		return Edu_Api::from_service(
+			Edu_Payment_Service::start_online(
+				array(
+					'payment_id' => (int) $request['id'],
+					'return_url' => (string) $request->get_param( 'return_url' ),
+				)
+			)
+		);
+	}
+
+	public static function payment_confirm( WP_REST_Request $request ) {
+		$ready = self::ready( $request, 'pagos' );
+		if ( is_wp_error( $ready ) ) {
+			return $ready;
+		}
+
+		return Edu_Api::from_service(
+			Edu_Payment_Service::confirm_online(
+				array(
+					'payment_id'         => (int) $request['id'],
+					'client_txn_id'      => (string) $request->get_param( 'client_txn_id' ),
+					'transaction_id'     => (string) $request->get_param( 'transaction_id' ),
+					'transaction_status' => $request->get_param( 'transaction_status' ),
 				)
 			)
 		);

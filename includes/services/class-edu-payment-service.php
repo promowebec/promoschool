@@ -6,13 +6,13 @@
  * mes, registrar pagos manuales, exonerar, emitir links de pago y suspender
  * morosos.
  *
- * NO cubre el circuito de Payphone (inicio del pago, retorno del navegador y
- * webhook): eso sigue en Edu_Payment_Controller porque son redirecciones y
- * llamadas de la pasarela, no operaciones de negocio. Invariante del
- * hardening v1.0.9 que se mantiene intacta: **un pago solo se marca como
- * pagado desde confirm_and_mark_paid()**, previa confirmación server-side. La
- * única excepción es el registro manual, que exige `edu_view_all` y queda
- * auditado.
+ * Desde la 1.21.0 cubre también el pago en línea del representante en la app
+ * (start_online / confirm_online) y la confirmación con Payphone. El webhook y
+ * las redirecciones del portal viejo siguen en Edu_Payment_Controller, que
+ * delega aquí la confirmación. Invariante del hardening v1.0.9 que se mantiene
+ * intacta: **un pago solo se marca como pagado desde confirm_and_mark_paid()**,
+ * previa confirmación server-side. La única excepción es el registro manual,
+ * que exige `edu_view_all` y queda auditado.
  *
  * @package SistemaEducativo
  */
@@ -429,7 +429,267 @@ class Edu_Payment_Service {
 		);
 	}
 
+	/* ─────────────────────────────────────────────────────────────────────
+	 * Pago en línea del representante (Payphone)
+	 * ────────────────────────────────────────────────────────────────── */
+
+	/**
+	 * Inicia el cobro de una cuota con Payphone y devuelve la URL de pago.
+	 *
+	 * Payphone devuelve al usuario a la URL de respuesta configurada en su
+	 * portal (el webhook GET), que lo redirige a `return_url` con los datos de
+	 * la transacción. La URL de retorno debe ser del mismo sitio.
+	 *
+	 * @param array $input payment_id, return_url.
+	 * @return array|WP_Error
+	 */
+	public static function start_online( array $input ) {
+		$payment = self::load_own_payment( $input['payment_id'] ?? 0 );
+		if ( is_wp_error( $payment ) ) {
+			return $payment;
+		}
+
+		if ( ! in_array( $payment->status, array( 'pending', 'overdue' ), true ) ) {
+			return Edu_Service::error(
+				'payment_not_pending',
+				__( 'Este pago ya no admite cobro.', 'sistema-educativo' ),
+				409
+			);
+		}
+
+		$return_url = wp_validate_redirect( esc_url_raw( (string) ( $input['return_url'] ?? '' ) ), '' );
+		if ( ! $return_url ) {
+			return Edu_Service::error(
+				'invalid_return_url',
+				__( 'La dirección de retorno no es válida.', 'sistema-educativo' ),
+				400
+			);
+		}
+
+		$client_txn_id = Edu_Payphone::make_txn_id( (int) $payment->id );
+
+		// add_query_arg conserva el fragmento (#/pagos) al final.
+		$return_url = add_query_arg(
+			array(
+				'edu_pay_return'    => '1',
+				'edu_payment_id'    => (int) $payment->id,
+				'edu_client_txn_id' => $client_txn_id,
+			),
+			$return_url
+		);
+
+		$reference = ( 'matricula' === $payment->concept ? 'Matricula ' : 'Pension ' )
+			. Edu_Payment_Manager::month_label( (string) $payment->month );
+
+		$url = Edu_Payphone::create_payment( (float) $payment->amount, $client_txn_id, $reference );
+
+		if ( is_wp_error( $url ) ) {
+			return Edu_Service::error(
+				'payphone_error',
+				'payphone_not_configured' === $url->get_error_code()
+					? $url->get_error_message()
+					: __( 'Payphone no pudo generar el pago. Intenta de nuevo en unos minutos.', 'sistema-educativo' ),
+				502
+			);
+		}
+
+		global $wpdb;
+
+		// El webhook y el retorno buscan el pago por este clientTransactionId.
+		$wpdb->update(
+			$wpdb->prefix . 'edu_payments',
+			array( 'payment_ref' => $client_txn_id ),
+			array( 'id' => (int) $payment->id ),
+			array( '%s' ),
+			array( '%d' )
+		);
+
+		set_transient( 'edu_pay_return_' . $client_txn_id, $return_url, HOUR_IN_SECONDS );
+		set_transient( 'edu_pay_ctxn_' . $client_txn_id, (int) $payment->id, HOUR_IN_SECONDS );
+
+		Edu_Audit::log(
+			'pago_en_linea_iniciado',
+			'payment',
+			(int) $payment->id,
+			$payment->status,
+			array(
+				'transaccion' => $client_txn_id,
+				'monto'       => $payment->amount,
+			)
+		);
+
+		return array(
+			'id'  => (int) $payment->id,
+			'url' => $url,
+		);
+	}
+
+	/**
+	 * Confirma con Payphone el pago al que volvió el representante.
+	 *
+	 * Los parámetros del retorno los envía el navegador y son forjables: solo
+	 * cuenta lo que Payphone responda. Si aún no lo confirma, el pago queda
+	 * pendiente y el webhook puede marcarlo después.
+	 *
+	 * @param array $input payment_id, client_txn_id, transaction_id, transaction_status.
+	 * @return array|WP_Error status: paid | rejected | pending.
+	 */
+	public static function confirm_online( array $input ) {
+		$payment = self::load_own_payment( $input['payment_id'] ?? 0 );
+		if ( is_wp_error( $payment ) ) {
+			return $payment;
+		}
+
+		$respuesta = array( 'id' => (int) $payment->id );
+
+		if ( 'paid' === $payment->status ) {
+			return $respuesta + array( 'status' => 'paid' );
+		}
+
+		$estado = $input['transaction_status'] ?? '';
+		if ( '' !== $estado && null !== $estado && 3 !== (int) $estado ) {
+			return $respuesta + array( 'status' => 'rejected' );
+		}
+
+		$client_txn_id  = sanitize_text_field( (string) ( $input['client_txn_id'] ?? '' ) );
+		$transaction_id = sanitize_text_field( (string) ( $input['transaction_id'] ?? '' ) );
+
+		if ( ! $client_txn_id || ! $transaction_id ) {
+			return $respuesta + array( 'status' => 'pending' );
+		}
+
+		$paid = self::confirm_and_mark_paid( (int) $payment->id, $client_txn_id, $transaction_id );
+
+		return $respuesta + array( 'status' => $paid ? 'paid' : 'pending' );
+	}
+
+	/**
+	 * Confirma la transacción contra la API de Payphone y, solo si Payphone
+	 * la reporta aprobada con el monto correcto, marca el pago como pagado.
+	 *
+	 * Es el único camino a `paid` de un pago Payphone: lo usan el webhook, el
+	 * retorno del portal viejo y la app. Los datos del retorno GET y del
+	 * webhook son forjables por el cliente.
+	 *
+	 * @param int    $payment_id     Pago.
+	 * @param string $client_txn_id  clientTransactionId que generó el plugin.
+	 * @param string $transaction_id ID de la transacción en Payphone.
+	 * @return bool
+	 */
+	public static function confirm_and_mark_paid( $payment_id, $client_txn_id, $transaction_id ) {
+		global $wpdb;
+
+		$payment = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT id, status, amount, payment_ref FROM {$wpdb->prefix}edu_payments WHERE id = %d",
+				(int) $payment_id
+			)
+		);
+
+		if ( ! $payment ) {
+			return false;
+		}
+		if ( 'paid' === $payment->status ) {
+			return true;
+		}
+
+		// El clientTransactionId debe ser el que este plugin generó para este pago.
+		if ( ! $payment->payment_ref || ! hash_equals( (string) $payment->payment_ref, (string) $client_txn_id ) ) {
+			return false;
+		}
+
+		$data = Edu_Payphone::confirm_payment( (string) $client_txn_id, (int) $transaction_id );
+		if ( is_wp_error( $data ) ) {
+			return false;
+		}
+
+		$data_ci     = array_change_key_case( (array) $data, CASE_LOWER );
+		$status_code = isset( $data_ci['statuscode'] ) ? (int) $data_ci['statuscode'] : null;
+		$status_txt  = strtolower( (string) ( $data_ci['transactionstatus'] ?? '' ) );
+		$approved    = ( 3 === $status_code ) || ( 'approved' === $status_txt );
+
+		// Payphone confirma clientTransactionId y monto (en centavos).
+		$ctxn_ok   = ! isset( $data_ci['clienttransactionid'] )
+			|| hash_equals( (string) $client_txn_id, (string) $data_ci['clienttransactionid'] );
+		$expected  = (int) round( ( (float) $payment->amount ) * 100 );
+		$amount_ok = ! isset( $data_ci['amount'] ) || (int) $data_ci['amount'] >= $expected;
+
+		if ( ! $approved || ! $ctxn_ok || ! $amount_ok ) {
+			return false;
+		}
+
+		$ok = Edu_Payment_Manager::mark_paid( (int) $payment->id, 'payphone', (string) $client_txn_id, (string) $transaction_id );
+
+		if ( $ok ) {
+			Edu_Audit::log(
+				'pago_payphone',
+				'payment',
+				(int) $payment->id,
+				$payment->status,
+				array(
+					'transaccion' => (string) $transaction_id,
+					'monto'       => $payment->amount,
+				)
+			);
+
+			delete_transient( 'edu_pay_ctxn_' . $client_txn_id );
+			delete_transient( 'edu_pay_return_' . $client_txn_id );
+		}
+
+		return $ok;
+	}
+
 	/* ─── Internos ──────────────────────────────────────────────────────── */
+
+	/**
+	 * Carga un pago de un hijo del representante actual, en la institución
+	 * activa. Un representante con el ID de otra cuota no la puede pagar ni
+	 * consultar por aquí.
+	 *
+	 * @param int $payment_id Pago.
+	 * @return object|WP_Error
+	 */
+	private static function load_own_payment( $payment_id ) {
+		$cap = Edu_Service::require_cap( 'edu_view_child_grades' );
+		if ( is_wp_error( $cap ) ) {
+			return $cap;
+		}
+
+		$institution_id = Edu_Service::require_institution();
+		if ( is_wp_error( $institution_id ) ) {
+			return $institution_id;
+		}
+
+		$payment_id = (int) $payment_id;
+
+		global $wpdb;
+		$p = $wpdb->prefix . 'edu_';
+
+		$row = $payment_id ? $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT pay.*, g.institution_id
+				 FROM {$p}payments pay
+				 INNER JOIN {$p}students s ON s.id = pay.student_id
+				 INNER JOIN {$p}grades g   ON g.id = s.grade_id
+				 WHERE pay.id = %d",
+				$payment_id
+			)
+		) : null;
+
+		if ( ! $row ) {
+			return Edu_Service::not_found( __( 'El pago no existe.', 'sistema-educativo' ) );
+		}
+
+		if ( (int) $row->institution_id !== (int) $institution_id ) {
+			return Edu_Service::invalid_scope();
+		}
+
+		if ( ! in_array( (int) $row->student_id, Edu_Service::own_children_ids(), true ) ) {
+			return Edu_Service::out_of_scope();
+		}
+
+		return $row;
+	}
 
 	/**
 	 * Carga un pago comprobando permiso y que sea de la institución activa.

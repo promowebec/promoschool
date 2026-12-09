@@ -196,7 +196,8 @@ class Edu_Announcement_Service {
 			'emailed'      => $emailed,
 			'channels'     => $channels,
 			// Se pidió WhatsApp pero el plan solo lo permite en comunicados individuales.
-			'whatsapp_omitted' => $wa_pedido && ! $send_whatsapp,
+			// Pedido y no encolado: sin proveedor configurado o limitado por el plan.
+			'whatsapp_omitted' => ! empty( $input['send_whatsapp'] ) && ! $send_whatsapp,
 		);
 	}
 

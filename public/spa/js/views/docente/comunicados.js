@@ -7,7 +7,7 @@
  */
 
 import { eduApi } from '@edu/api.js';
-import { profile, formatDate } from '@edu/store.js';
+import { profile, formatDate, moduleActive } from '@edu/store.js';
 
 export const VistaDocenteComunicados = {
 	data: () => ( {
@@ -24,6 +24,9 @@ export const VistaDocenteComunicados = {
 		titulo: '',
 		cuerpo: '',
 		porEmail: false,
+		porWhatsapp: false,
+		/** Materia de referencia: se antepone al asunto, como en el portal. */
+		materiaRef: '',
 	} ),
 
 	computed: {
@@ -39,6 +42,17 @@ export const VistaDocenteComunicados = {
 			return [ ...vistos.values() ];
 		},
 
+		conWhatsapp() {
+			return moduleActive( 'whatsapp' );
+		},
+
+		/** Materias que el docente dicta en el grado elegido. */
+		materias() {
+			return ( profile.value.assignments || [] )
+				.filter( ( a ) => a.grade_id === this.gradeId )
+				.map( ( a ) => a.subject_name );
+		},
+
 		puedeEnviar() {
 			return this.titulo.trim() &&
 				this.gradeId &&
@@ -49,6 +63,7 @@ export const VistaDocenteComunicados = {
 	watch: {
 		async gradeId() {
 			this.studentId = null;
+			this.materiaRef = '';
 			await this.cargarEstudiantes();
 		},
 	},
@@ -101,12 +116,14 @@ export const VistaDocenteComunicados = {
 					scope: this.alcance,
 					target_grade_id: this.gradeId,
 					target_student_id: 'student' === this.alcance ? this.studentId : 0,
-					title: this.titulo,
+					title: this.materiaRef ? `[${ this.materiaRef }] ${ this.titulo }` : this.titulo,
 					body: this.cuerpo,
 					send_email: this.porEmail,
+					send_whatsapp: this.conWhatsapp && this.porWhatsapp,
 				} );
 
-				this.aviso = `Encolado para ${ r.recipients } destinatario(s).`;
+				this.aviso = `Encolado para ${ r.recipients } destinatario(s).` +
+					( r.whatsapp_omitted ? ' No salió por WhatsApp: no está disponible para este envío.' : '' );
 				this.titulo = '';
 				this.cuerpo = '';
 				await this.cargar();
@@ -115,6 +132,14 @@ export const VistaDocenteComunicados = {
 			} finally {
 				this.enviando = false;
 			}
+		},
+
+		alcanceTexto( c ) {
+			return {
+				institution: 'Toda la institución',
+				grade: 'Grado',
+				student: 'Un estudiante',
+			}[ c.scope ] || c.scope;
 		},
 
 		formatDate,
@@ -158,6 +183,14 @@ export const VistaDocenteComunicados = {
 					</select>
 				</label>
 
+				<label v-if="materias.length">
+					<span>Materia (opcional)</span>
+					<select class="edu-select" v-model="materiaRef">
+						<option value="">— Sin especificar —</option>
+						<option v-for="m in materias" :key="m" :value="m">{{ m }}</option>
+					</select>
+				</label>
+
 				<label>
 					<span>Asunto</span>
 					<input class="edu-input" type="text" v-model="titulo"
@@ -173,6 +206,11 @@ export const VistaDocenteComunicados = {
 				<label class="edu-check">
 					<input type="checkbox" v-model="porEmail">
 					<span>Enviar también por correo</span>
+				</label>
+
+				<label v-if="conWhatsapp" class="edu-check">
+					<input type="checkbox" v-model="porWhatsapp">
+					<span>Enviar por WhatsApp</span>
 				</label>
 
 				<div class="edu-barra-guardar">
@@ -194,6 +232,7 @@ export const VistaDocenteComunicados = {
 					<thead>
 						<tr>
 							<th>Asunto</th>
+							<th>Para</th>
 							<th>Enviado</th>
 							<th class="edu-th-num">Leídos</th>
 						</tr>
@@ -201,6 +240,7 @@ export const VistaDocenteComunicados = {
 					<tbody>
 						<tr v-for="c in enviados" :key="c.id">
 							<td>{{ c.title }}</td>
+							<td class="edu-small">{{ alcanceTexto(c) }}</td>
 							<td class="edu-muted edu-small">{{ formatDate(c.sent_at, true) }}</td>
 							<td class="edu-td-num">
 								{{ c.recipients_read }} / {{ c.recipients_total }}

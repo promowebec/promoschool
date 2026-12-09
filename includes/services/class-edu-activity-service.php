@@ -197,10 +197,15 @@ class Edu_Activity_Service {
 	/**
 	 * Entregas de una tarea.
 	 *
-	 * @param int $assignment_id Tarea.
+	 * Con `include_pending`, el docente o el rector reciben además una fila
+	 * por cada estudiante activo del grado que no entregó (`id` nulo y
+	 * `status` = `not_submitted`), para ver de un vistazo quién falta.
+	 *
+	 * @param int   $assignment_id Tarea.
+	 * @param array $args          include_pending.
 	 * @return array|WP_Error
 	 */
-	public static function submissions( $assignment_id ) {
+	public static function submissions( $assignment_id, array $args = array() ) {
 		$assignment = self::assignment( $assignment_id );
 		if ( is_wp_error( $assignment ) ) {
 			return $assignment;
@@ -263,7 +268,75 @@ class Edu_Activity_Service {
 			);
 		}
 
-		return self::attach_submission_files( $out );
+		$out = self::attach_submission_files( $out );
+
+		if ( ! empty( $args['include_pending'] ) && null === $only ) {
+			$out = self::with_pending_students( $out, (int) $assignment['grade_id'] );
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Agrega a la lista de entregas los estudiantes activos que no entregaron.
+	 *
+	 * @param array $out      Entregas ya armadas.
+	 * @param int   $grade_id Grado de la tarea.
+	 * @return array
+	 */
+	private static function with_pending_students( array $out, $grade_id ) {
+		global $wpdb;
+		$p = $wpdb->prefix . 'edu_';
+
+		$entregaron = array_map( 'intval', wp_list_pluck( $out, 'student_id' ) );
+
+		$students = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT s.id,
+				        COALESCE(um_fn.meta_value, '') AS nombres,
+				        COALESCE(um_ln.meta_value, u.display_name) AS apellidos
+				 FROM {$p}students s
+				 INNER JOIN {$wpdb->users} u ON u.ID = s.user_id
+				 LEFT JOIN {$wpdb->usermeta} um_fn ON um_fn.user_id = s.user_id AND um_fn.meta_key = 'first_name'
+				 LEFT JOIN {$wpdb->usermeta} um_ln ON um_ln.user_id = s.user_id AND um_ln.meta_key = 'last_name'
+				 WHERE s.grade_id = %d AND s.status = 'active'",
+				$grade_id
+			)
+		);
+
+		foreach ( (array) $students as $student ) {
+			if ( in_array( (int) $student->id, $entregaron, true ) ) {
+				continue;
+			}
+
+			$out[] = array(
+				'id'           => null,
+				'student_id'   => (int) $student->id,
+				'nombres'      => $student->nombres,
+				'apellidos'    => $student->apellidos,
+				'status'       => 'not_submitted',
+				'comment'      => null,
+				'submitted_at' => null,
+				'score'        => null,
+				'feedback'     => null,
+				'graded_at'    => null,
+				'recovery'     => array(
+					'status'       => 'none',
+					'comment'      => null,
+					'submitted_at' => null,
+					'score'        => null,
+					'feedback'     => null,
+				),
+				'files'        => array(),
+			);
+		}
+
+		usort(
+			$out,
+			static fn( $a, $b ) => strcasecmp( $a['apellidos'] . ' ' . $a['nombres'], $b['apellidos'] . ' ' . $b['nombres'] )
+		);
+
+		return $out;
 	}
 
 	/**
@@ -377,6 +450,8 @@ class Edu_Activity_Service {
 			}
 		}
 
+		$mes = self::attendance_month( wp_list_pluck( (array) $students, 'id' ), $date, $subject_id );
+
 		$items = array();
 		foreach ( (array) $students as $student ) {
 			$row = $marks[ (int) $student->id ] ?? null;
@@ -388,6 +463,7 @@ class Edu_Activity_Service {
 				'status'        => $row ? $row->status : null, // null = todavía no se tomó.
 				'justification' => $row ? $row->justification : null,
 				'registered_at' => $row ? Edu_Api::date( $row->registered_at ) : null,
+				'month'         => $mes[ (int) $student->id ],
 			);
 		}
 
@@ -395,8 +471,71 @@ class Edu_Activity_Service {
 			'grade_id'   => $grade_id,
 			'subject_id' => $subject_id ?: null,
 			'date'       => $date,
+			'month'      => substr( $date, 0, 7 ),
 			'items'      => $items,
 		);
+	}
+
+	/**
+	 * Resumen del mes de la fecha, por estudiante, con el mismo filtro de
+	 * materia que la toma del día. El porcentaje cuenta presente y atraso
+	 * como asistencia; sin registros es nulo.
+	 *
+	 * @param int[]  $student_ids Estudiantes.
+	 * @param string $date        Fecha YYYY-MM-DD ya validada.
+	 * @param int    $subject_id  0 = asistencia general.
+	 * @return array<int, array>
+	 */
+	private static function attendance_month( array $student_ids, $date, $subject_id ) {
+		$vacio = array(
+			'presente'            => 0,
+			'atraso'              => 0,
+			'falta_justificada'   => 0,
+			'falta_injustificada' => 0,
+			'porcentaje'          => null,
+		);
+
+		$mes = array();
+		foreach ( $student_ids as $sid ) {
+			$mes[ (int) $sid ] = $vacio;
+		}
+
+		if ( ! $mes ) {
+			return $mes;
+		}
+
+		global $wpdb;
+		$p      = $wpdb->prefix . 'edu_';
+		$sid_in = implode( ',', array_map( 'intval', array_keys( $mes ) ) );
+		$desde  = substr( $date, 0, 7 ) . '-01';
+		$hasta  = gmdate( 'Y-m-t', strtotime( $desde ) );
+		$filtro = $subject_id ? $wpdb->prepare( 'AND subject_id = %d', $subject_id ) : 'AND subject_id IS NULL';
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT student_id, status, COUNT(*) AS total
+				 FROM {$p}attendance
+				 WHERE student_id IN ($sid_in) AND date BETWEEN %s AND %s $filtro
+				 GROUP BY student_id, status", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IDs por intval y filtro preparado.
+				$desde,
+				$hasta
+			)
+		);
+
+		foreach ( (array) $rows as $row ) {
+			if ( isset( $mes[ (int) $row->student_id ][ $row->status ] ) ) {
+				$mes[ (int) $row->student_id ][ $row->status ] = (int) $row->total;
+			}
+		}
+
+		foreach ( $mes as $sid => $m ) {
+			$total = $m['presente'] + $m['atraso'] + $m['falta_justificada'] + $m['falta_injustificada'];
+			if ( $total ) {
+				$mes[ $sid ]['porcentaje'] = (int) round( ( $m['presente'] + $m['atraso'] ) / $total * 100 );
+			}
+		}
+
+		return $mes;
 	}
 
 	/**
@@ -663,8 +802,11 @@ class Edu_Activity_Service {
 
 		$rows = $wpdb->get_results( $wpdb->prepare( $sql, $params ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 
+		// Solo el representante paga en línea, y solo si Payphone está configurado.
+		$en_linea = Edu_Payphone::is_configured() ? Edu_Service::own_children_ids() : array();
+
 		return array_map(
-			static function ( $row ) {
+			static function ( $row ) use ( $en_linea ) {
 				return array(
 					'id'             => (int) $row->id,
 					'student_id'     => (int) $row->student_id,
@@ -680,6 +822,8 @@ class Edu_Activity_Service {
 					'paid_at'        => Edu_Api::date( $row->paid_at ),
 					'payment_method' => $row->payment_method,
 					'payment_ref'    => $row->payment_ref,
+					'can_pay_online' => in_array( $row->status, array( 'pending', 'overdue' ), true )
+						&& in_array( (int) $row->student_id, $en_linea, true ),
 				);
 			},
 			(array) $rows

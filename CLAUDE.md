@@ -367,7 +367,7 @@ portal: si algo falla, se vuelve a poner el shortcode.
 
 ## Estado actual
 
-**v1.20.0** · esquema `EDU_DB_VERSION` 1.0.12. Desde la 1.14.0 los módulos dependen del plan contratado (licencia firmada, ver «Plan contratado»). Desde la 1.16.0 cada institución elige modo de calificación «por parciales» o «solo trimestre». Desde la 1.17.0 los parciales no ponderan: cada nota vale igual. Desde la 1.18.0 una materia propia se ofrece en todos los niveles o solo en uno (`subjects.sub_levels`, `NULL` = todos).
+**v1.21.0** · esquema `EDU_DB_VERSION` 1.0.12. Desde la 1.14.0 los módulos dependen del plan contratado (licencia firmada, ver «Plan contratado»). Desde la 1.16.0 cada institución elige modo de calificación «por parciales» o «solo trimestre». Desde la 1.17.0 los parciales no ponderan: cada nota vale igual. Desde la 1.18.0 una materia propia se ofrece en todos los niveles o solo en uno (`subjects.sub_levels`, `NULL` = todos).
 
 Fases 0–7 del plugin completas (calificaciones, tareas, comunicados, asistencia, PWA, cuentas,
 pagos Payphone, WhatsApp y exportes Mineduc), más la revisión de seguridad de julio de 2026.

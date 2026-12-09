@@ -64,6 +64,11 @@ class Edu_Attendance_Service {
 			if ( is_wp_error( $subject_scope ) ) {
 				return $subject_scope;
 			}
+
+			// Por materia, solo en una que el docente dicte en ese grado.
+			if ( ! Edu_Service::sees_whole_institution() && ! Edu_Service::teacher_has_assignment( $subject_id, $grade_id ) ) {
+				return Edu_Service::out_of_scope();
+			}
 		}
 
 		$date = self::normalize_date( $input['date'] ?? '' );

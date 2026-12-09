@@ -180,6 +180,19 @@
 .edu-aviso-ok      { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
 .edu-aviso-parcial { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
 .edu-aviso-cerrado { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+.edu-aviso-aviso   { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+.edu-aviso-error   { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+
+/* Tareas del docente: borrar, comentario del estudiante y quién no entregó. */
+.edu-btn-peligro { color: #b91c1c; border-color: #fca5a5; }
+.edu-btn-peligro:hover { background: #fee2e2; }
+.edu-comentario-estudiante { margin-top: 4px; padding: 6px 8px; background: #f8fafc; border-radius: 6px; font-size: 12px; color: #334155; white-space: pre-line; }
+.edu-fila-sin-entregar td { color: #64748b; }
+
+/* Alertas del inicio del docente. */
+.edu-punto { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.edu-punto-malo  { background: #ef4444; }
+.edu-punto-aviso { background: #f59e0b; }
 .edu-lista-errores { margin: 8px 0 0; padding-left: 20px; font-size: 13px; }
 
 /* Formularios */

@@ -182,7 +182,12 @@ class Edu_Api_Activity_Routes {
 			return $ready;
 		}
 
-		return Edu_Api::from_service( Edu_Activity_Service::submissions( (int) $request['id'] ) );
+		return Edu_Api::from_service(
+			Edu_Activity_Service::submissions(
+				(int) $request['id'],
+				array( 'include_pending' => rest_sanitize_boolean( $request->get_param( 'include_pending' ) ) )
+			)
+		);
 	}
 
 	/* ─── Asistencia ────────────────────────────────────────────────────── */

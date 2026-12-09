@@ -24,6 +24,14 @@ class Edu_Payphone {
 	const LINKS_PATH = '/Links';
 
 	/**
+	 * ¿Hay token y Store ID guardados? No comprueba que sean válidos.
+	 */
+	public static function is_configured(): bool {
+		return '' !== trim( (string) get_option( 'edu_payphone_token', '' ) )
+			&& '' !== trim( (string) get_option( 'edu_payphone_store_id', '' ) );
+	}
+
+	/**
 	 * Genera un clientTransactionId único de máximo 15 caracteres.
 	 * Formato: "ep" + payment_id (máx 7 dígitos) + 6 chars aleatorios.
 	 * El sufijo aleatorio evita que un tercero prediga el ID de otra transacción.

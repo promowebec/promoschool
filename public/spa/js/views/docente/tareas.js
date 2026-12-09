@@ -53,6 +53,10 @@ export const VistaDocenteTareas = {
 			return this.tareas.filter( ( t ) => 'published' === t.status ).length;
 		},
 
+		entregadas() {
+			return this.entregas.filter( ( s ) => s.id ).length;
+		},
+
 		porCalificar() {
 			return this.tareas.reduce(
 				( n, t ) => n + Math.max( 0, ( t.submissions_count || 0 ) - ( t.graded_count || 0 ) ),
@@ -66,6 +70,12 @@ export const VistaDocenteTareas = {
 			this.curso = seleccion;
 			this.modo = 'lista';
 			await this.cargar();
+
+			// «Crear nueva tarea» desde Inicio llega como #/tareas?nueva=1.
+			if ( /[?&]nueva=1/.test( window.location.hash ) ) {
+				window.history.replaceState( null, '', window.location.pathname + window.location.search + '#/tareas' );
+				await this.nueva();
+			}
 		},
 
 		async cargar() {
@@ -243,6 +253,13 @@ export const VistaDocenteTareas = {
 		async accion( tarea, accion ) {
 			this.error = null;
 
+			if ( 'delete' === accion && ! window.confirm(
+				`¿Eliminar «${ tarea.title }»? Se borran la tarea, sus archivos y las entregas de los estudiantes. ` +
+				'Las notas que ya pasaron al registro de calificaciones se conservan. No se puede deshacer.'
+			) ) {
+				return;
+			}
+
 			try {
 				if ( 'delete' === accion ) {
 					await eduApi.del( `/assignments/${ tarea.id }` );
@@ -272,9 +289,10 @@ export const VistaDocenteTareas = {
 			this.modo = 'entregas';
 
 			try {
-				this.entregas = await eduApi.get( `/assignments/${ tarea.id }/submissions` );
+				// Con los que no entregaron: el docente ve de un vistazo quién falta.
+				this.entregas = await eduApi.get( `/assignments/${ tarea.id }/submissions`, { include_pending: 1 } );
 
-				this.entregas.forEach( ( s ) => {
+				this.entregas.filter( ( s ) => s.id ).forEach( ( s ) => {
 					this.notas[ s.id ] = s.score === null || s.score === undefined ? '' : String( s.score );
 					this.comentarios[ s.id ] = s.feedback || '';
 					this.notasMejora[ s.id ] = '';
@@ -524,6 +542,7 @@ export const VistaDocenteTareas = {
 										<button v-if="t.status === 'closed'" class="edu-btn" @click="configurarMejora(t)">
 											{{ t.allow_recovery ? 'Configurar mejora' : 'Activar mejora' }}
 										</button>
+										<button class="edu-btn edu-btn-peligro" @click="accion(t, 'delete')">Eliminar</button>
 									</td>
 								</tr>
 							</tbody>
@@ -660,7 +679,11 @@ export const VistaDocenteTareas = {
 					Al calificar, la nota se lleva a escala 0–10 en el registro de calificaciones.
 				</p>
 
-				<edu-empty v-if="!entregas.length" texto="Todavía no hay entregas." />
+				<p v-if="entregas.length" class="edu-small">
+					<strong>{{ entregadas }}</strong> de {{ entregas.length }} estudiantes entregaron.
+				</p>
+
+				<edu-empty v-if="!entregas.length" texto="El grado no tiene estudiantes activos." />
 
 				<div v-else class="edu-table-wrap">
 					<table class="edu-table">
@@ -675,10 +698,17 @@ export const VistaDocenteTareas = {
 							</tr>
 						</thead>
 						<tbody>
-							<template v-for="s in entregas" :key="s.id">
+							<template v-for="s in entregas" :key="s.id || 'sin-' + s.student_id">
+							<tr v-if="!s.id" class="edu-fila-sin-entregar">
+								<td class="edu-col-alumno">{{ s.apellidos }} {{ s.nombres }}</td>
+								<td><edu-badge texto="Sin entregar" tono="neutro" /></td>
+								<td colspan="4" class="edu-muted edu-small">Todavía no entrega.</td>
+							</tr>
+							<template v-else>
 							<tr>
 								<td class="edu-col-alumno">
 									{{ s.apellidos }} {{ s.nombres }}
+									<div v-if="s.comment" class="edu-comentario-estudiante">{{ s.comment }}</div>
 									<div v-if="archivosOriginales(s).length" class="edu-acciones-archivos">
 										<button v-for="a in archivosOriginales(s)" :key="a.id"
 										        class="edu-btn edu-btn-archivo"
@@ -749,6 +779,7 @@ export const VistaDocenteTareas = {
 									</button>
 								</td>
 							</tr>
+							</template>
 							</template>
 						</tbody>
 					</table>

@@ -502,7 +502,7 @@ duplica** — devuelve `200` con el existente y `"reused": true` en vez de `201`
 | POST | `/assignments/{id}/close` 🔒 | `edu_create_assignment` |
 | POST | `/assignments/{id}/files` 🔒 | `edu_create_assignment` (multipart) |
 | DELETE | `/assignment-files/{id}` 🔒 | `edu_create_assignment` |
-| GET | `/assignments/{id}/submissions` 🔒 | `edu_create_assignment` |
+| GET | `/assignments/{id}/submissions` 🔒 | `edu_create_assignment` — `?include_pending=1` agrega a quien no entregó (v1.21.0) |
 | POST | `/assignments/{id}/submissions` 🔒 | `edu_submit_assignment` (multipart) |
 | PUT | `/submissions/{id}/grade` 🔒 | `edu_grade_students` |
 | PUT | `/assignments/{id}/recovery-settings` 🔒 | `edu_grade_students` \| `edu_view_all` — mejora, ver §8.5 |
@@ -529,8 +529,8 @@ llega, por compatibilidad con integraciones externas (el puente Flipbook previst
 
 | Método | Ruta | Cap |
 |---|---|---|
-| GET | `/attendance` | `edu_view_all` \| `edu_take_attendance` 🔒 |
-| PUT | `/attendance` | `edu_take_attendance` 🔒 |
+| GET | `/attendance` | `edu_view_all` \| `edu_take_attendance` 🔒 — cada ítem trae `month` (resumen del mes, v1.21.0) |
+| PUT | `/attendance` | `edu_take_attendance` 🔒 — con `subject_id`, solo una materia que el docente dicte en el grado |
 | GET | `/students/{id}/attendance` 🔒 | `edu_view_child_attendance` \| `edu_view_own_grades` |
 
 `GET /attendance?grade_id=5&date=2026-08-11[&subject_id=12]` devuelve una fila por estudiante
@@ -565,7 +565,8 @@ estudiante sí van.
 | GET | `/payments` 🔒 | `edu_view_all` \| representante |
 | GET / PUT | `/payment-config` | `edu_view_all` |
 | POST | `/payments/generate-monthly` | `edu_view_all` |
-| POST | `/payments/{id}/init` 🔒 | `edu_view_all` \| representante |
+| POST | `/payments/{id}/pay` 🔒 | `edu_view_child_grades` — solo cuotas de sus hijos, ver §8.6 |
+| POST | `/payments/{id}/confirm` 🔒 | `edu_view_child_grades` — solo cuotas de sus hijos, ver §8.6 |
 | POST | `/payments/{id}/manual` | `edu_view_all` |
 | POST | `/payments/{id}/waive` | `edu_view_all` |
 | POST | `/payments/{id}/link` | `edu_view_all` |
@@ -573,9 +574,10 @@ estudiante sí van.
 | POST\|GET | `/payphone/webhook` | **pública** (ya existe) |
 
 **Invariante de seguridad, heredada del hardening v1.0.9:** ningún endpoint marca un pago como
-pagado por su cuenta. `POST /payments/{id}/init` devuelve la URL de Payphone y el pago sigue
-`pending`; solo `Edu_Payphone::confirm_and_mark_paid()` —disparado por el retorno o el
-webhook— cambia el estado. `POST /payments/{id}/manual` es la única excepción y exige
+pagado por su cuenta. `POST /payments/{id}/pay` devuelve la URL de Payphone y el pago sigue
+`pending`; solo `Edu_Payment_Service::confirm_and_mark_paid()` —disparado por el retorno
+(`POST /payments/{id}/confirm`) o el webhook— cambia el estado, y solo si Payphone confirma la
+transacción. `POST /payments/{id}/manual` es la única excepción y exige
 `edu_view_all` + auditoría.
 
 ### 7.9 Reportes, boletines y auditoría
@@ -588,7 +590,7 @@ webhook— cambia el estado. `POST /payments/{id}/manual` es la única excepció
 | GET | `/reports/certificados` | `edu_generate_reports` \| `edu_view_all` | `?grade_id&period_id` → `[{ student_id, elegible, code, message }]` de los estudiantes activos (v1.14.0) |
 | GET | `/reports/mineduc/{tipo}` | `edu_generate_reports` | `.xlsx`; tipo ∈ acta-consolidada · nomina-amie · distributivo-docente · asistencia-acumulada |
 | GET | `/dashboard/rector` | `edu_view_all` | métricas, rendimiento y alertas |
-| GET | `/dashboard/docente` | `edu_grade_students` | asistencia del día y pendientes |
+| GET | `/dashboard/docente` | `edu_grade_students` | asistencia del día, pendientes, `proximas` y `alertas` (v1.21.0) |
 | GET | `/dashboard/teacher-panel` | `edu_view_all` | panel de docentes (avance por asignación) |
 | GET | `/audit` | `edu_view_audit` | filtros `entity_type`, `user_id`, `from`, `to` |
 
@@ -766,6 +768,45 @@ archivos de la mejora con `is_recovery`:
 ```
 
 `recovery.status` ∈ `none` · `available` · `submitted` · `graded`.
+
+### 8.6 Pago en línea del representante (v1.21.0)
+
+1. `GET /payments?student_id=` trae en cada cuota `can_pay_online`: `true` solo si la cuota está
+   `pending` u `overdue`, es de un hijo del usuario y Payphone tiene token y Store ID guardados.
+2. `POST /payments/{id}/pay` con `return_url` (del **mismo sitio**, si no `400
+   edu_invalid_return_url`). Responde `{ "id": 15, "url": "https://payp.page.link/…" }` y la app
+   abre esa URL. Errores: `403 edu_out_of_scope` (cuota de otro estudiante), `409
+   edu_payment_not_pending`, `502 edu_payphone_error`. Queda auditado (`pago_en_linea_iniciado`).
+3. Payphone devuelve al usuario a la URL de respuesta configurada en su portal (el webhook
+   GET), que lo redirige a `return_url` con `edu_pay_return`, `edu_payment_id`,
+   `edu_client_txn_id`, `transactionId` y `transactionStatus` en la query, antes del `#/pagos`.
+4. `POST /payments/{id}/confirm` con `client_txn_id`, `transaction_id` y `transaction_status`.
+   Responde `{ "id": 15, "status": "paid" | "rejected" | "pending" }`. `pending` significa que
+   Payphone aún no lo confirma: el webhook puede marcarlo después. Estos datos los trae el
+   navegador y no prueban nada; el servidor consulta a Payphone (estado aprobado, mismo
+   `clientTransactionId`, monto completo) antes de marcar pagado, y lo audita (`pago_payphone`).
+
+### 8.7 Lecturas del docente ampliadas (v1.21.0)
+
+Todo es aditivo: ningún campo existente cambia.
+
+- `GET /assignments/{id}/submissions?include_pending=1`: para el docente o el rector, una fila
+  más por cada estudiante activo del grado que no entregó, con `id: null` y `status:
+  "not_submitted"`, ordenadas por apellido. Para el estudiante y el representante el parámetro
+  no cambia nada.
+- `GET /attendance`: cada ítem trae `month` = `{ presente, atraso, falta_justificada,
+  falta_injustificada, porcentaje }` del mes de `date`, con el mismo filtro de `subject_id`.
+  `porcentaje` = (presente + atraso) / total, entero, o `null` sin registros. La respuesta
+  agrega `month: "YYYY-MM"`.
+- `PUT /attendance` con `subject_id`: `403 edu_out_of_scope` si el docente no dicta esa
+  materia en el grado.
+- `GET /dashboard/docente` agrega `proximas` (hasta 5 tareas publicadas del docente que vencen
+  desde ayer: `assignment_id`, `title`, `grade_name`, `subject_name`, `due_date`) y `alertas`
+  (hasta 5: 3 o más faltas en 7 días en sus grados, o un parcial bajo 5 en una de **sus**
+  materias del período activo; `student_id`, `nombres`, `apellidos`, `tipo` =
+  `faltas`|`nota_baja`, `detalle`).
+- `POST /announcements`: `whatsapp_omitted` es `true` siempre que se pidió WhatsApp y no se
+  encoló (sin proveedor configurado o limitado por el plan). Antes solo cubría el plan.
 
 ### 8.3 `GET /students/{id}/component-breakdown` — de qué está hecha cada nota
 
@@ -1247,6 +1288,7 @@ siguen en verde.
 GET/PUT /payment-config                POST /payments/generate-monthly
 POST    /payments/{id}/manual          POST /payments/{id}/waive
 POST    /payments/{id}/link            POST /payments/suspend-overdue
+POST    /payments/{id}/pay             POST /payments/{id}/confirm
 GET     /reports/boletin               GET  /reports/mineduc/{tipo}
 GET     /dashboard/rector              GET  /dashboard/docente
 GET     /dashboard/teacher-panel       GET  /files/download

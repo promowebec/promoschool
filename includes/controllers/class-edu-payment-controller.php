@@ -249,53 +249,13 @@ class Edu_Payment_Controller {
 	}
 
 	/**
-	 * Confirma la transacción contra la API de Payphone y, solo si Payphone
-	 * la reporta aprobada con el monto correcto, marca el pago como pagado.
+	 * Confirma la transacción con Payphone y solo entonces marca pagado.
 	 *
-	 * Nunca se debe llamar a Edu_Payment_Manager::mark_paid() para pagos
-	 * Payphone sin pasar por aquí: los datos del retorno GET y del webhook
-	 * son forjables por el cliente.
+	 * La regla vive en Edu_Payment_Service::confirm_and_mark_paid(), que
+	 * comparten el webhook, este retorno y la app.
 	 */
 	private static function confirm_and_mark_paid( int $payment_id, string $client_txn_id, string $transaction_id ): bool {
-		global $wpdb;
-		$payment = $wpdb->get_row( $wpdb->prepare(
-			"SELECT id, status, amount, payment_ref FROM {$wpdb->prefix}edu_payments WHERE id = %d",
-			$payment_id
-		) );
-
-		if ( ! $payment ) {
-			return false;
-		}
-		if ( 'paid' === $payment->status ) {
-			return true;
-		}
-
-		// El clientTransactionId debe ser el que este plugin generó para este pago.
-		if ( ! $payment->payment_ref || ! hash_equals( (string) $payment->payment_ref, $client_txn_id ) ) {
-			return false;
-		}
-
-		$data = Edu_Payphone::confirm_payment( $client_txn_id, (int) $transaction_id );
-		if ( is_wp_error( $data ) ) {
-			return false;
-		}
-
-		$data_ci     = array_change_key_case( (array) $data, CASE_LOWER );
-		$status_code = isset( $data_ci['statuscode'] ) ? (int) $data_ci['statuscode'] : null;
-		$status_txt  = strtolower( (string) ( $data_ci['transactionstatus'] ?? '' ) );
-		$approved    = ( 3 === $status_code ) || ( 'approved' === $status_txt );
-
-		// Payphone confirma clientTransactionId y monto (en centavos).
-		$ctxn_ok   = ! isset( $data_ci['clienttransactionid'] )
-			|| hash_equals( $client_txn_id, (string) $data_ci['clienttransactionid'] );
-		$expected  = (int) round( ( (float) $payment->amount ) * 100 );
-		$amount_ok = ! isset( $data_ci['amount'] ) || (int) $data_ci['amount'] >= $expected;
-
-		if ( ! $approved || ! $ctxn_ok || ! $amount_ok ) {
-			return false;
-		}
-
-		return Edu_Payment_Manager::mark_paid( $payment_id, 'payphone', $client_txn_id, $transaction_id );
+		return Edu_Payment_Service::confirm_and_mark_paid( $payment_id, $client_txn_id, $transaction_id );
 	}
 
 	/**

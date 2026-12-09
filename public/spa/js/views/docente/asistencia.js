@@ -1,8 +1,9 @@
 /**
- * Toma de asistencia del día para un grado.
+ * Toma de asistencia del día para un grado, general o de una materia.
  *
  * Guarda el día completo: quien no se marque queda PRESENTE, que es lo que
- * hacía el formulario de siempre y lo que corresponde a un PUT.
+ * hacía el formulario de siempre y lo que corresponde a un PUT. Debajo, el
+ * resumen del mes con el mismo filtro, que calcula el servidor.
  */
 
 import { eduApi } from '@edu/api.js';
@@ -20,6 +21,8 @@ export const VistaDocenteAsistencia = {
 		return {
 			estados: ESTADOS,
 			gradeId: null,
+			/** 0 = asistencia general del día. */
+			subjectId: 0,
 			fecha: new Date().toISOString().slice( 0, 10 ),
 			cargando: false,
 			guardando: false,
@@ -42,6 +45,23 @@ export const VistaDocenteAsistencia = {
 			} );
 
 			return [ ...vistos.values() ];
+		},
+
+		/** Solo las materias que el docente dicta en el grado elegido. */
+		materias() {
+			return ( profile.value.assignments || [] )
+				.filter( ( a ) => a.grade_id === this.gradeId )
+				.map( ( a ) => ( { id: a.subject_id, nombre: a.subject_name } ) );
+		},
+
+		nombreMes() {
+			if ( ! this.datos?.month ) return '';
+			const [ y, m ] = this.datos.month.split( '-' ).map( Number );
+			return new Date( y, m - 1, 1 ).toLocaleDateString( 'es-EC', { month: 'long', year: 'numeric' } );
+		},
+
+		nombreMateria() {
+			return this.materias.find( ( m ) => m.id === this.subjectId )?.nombre || '';
 		},
 
 		items() {
@@ -80,6 +100,7 @@ export const VistaDocenteAsistencia = {
 				this.datos = await eduApi.get( '/attendance', {
 					grade_id: this.gradeId,
 					date: this.fecha,
+					subject_id: this.subjectId || undefined,
 				} );
 
 				// Lo ya registrado se precarga; el resto arranca en presente.
@@ -102,6 +123,16 @@ export const VistaDocenteAsistencia = {
 			return 'falta_justificada' === this.marcas[ studentId ];
 		},
 
+		cambiarGrado() {
+			this.subjectId = 0;
+			this.cargar();
+		},
+
+		colorPorcentaje( p ) {
+			if ( p === null ) return '#94a3b8';
+			return p >= 90 ? '#059669' : p >= 75 ? '#d97706' : '#dc2626';
+		},
+
 		marcarTodos( valor ) {
 			this.items.forEach( ( i ) => {
 				this.marcas[ i.student_id ] = valor;
@@ -118,6 +149,7 @@ export const VistaDocenteAsistencia = {
 			try {
 				await eduApi.put( '/attendance', {
 					grade_id: this.gradeId,
+					subject_id: this.subjectId || 0,
 					date: this.fecha,
 					students: this.items.map( ( i ) => ( {
 						student_id: i.student_id,
@@ -150,8 +182,15 @@ export const VistaDocenteAsistencia = {
 		<div class="edu-selector-curso">
 			<label>
 				<span>Grado</span>
-				<select v-model="gradeId" class="edu-select" @change="cargar">
+				<select v-model="gradeId" class="edu-select" @change="cambiarGrado">
 					<option v-for="g in grados" :key="g.id" :value="g.id">{{ g.nombre }}</option>
+				</select>
+			</label>
+			<label>
+				<span>Materia</span>
+				<select v-model="subjectId" class="edu-select" @change="cargar">
+					<option :value="0">General del día</option>
+					<option v-for="m in materias" :key="m.id" :value="m.id">{{ m.nombre }}</option>
 				</select>
 			</label>
 			<label>
@@ -227,6 +266,37 @@ export const VistaDocenteAsistencia = {
 					{{ guardando ? 'Guardando…' : 'Guardar asistencia' }}
 				</button>
 			</div>
+
+			<edu-card :titulo="'Resumen de ' + nombreMes + ' · ' + (subjectId ? nombreMateria : 'general')">
+				<div class="edu-table-wrap">
+					<table class="edu-table">
+						<thead>
+							<tr>
+								<th class="edu-col-alumno">Estudiante</th>
+								<th class="edu-th-num">Presentes</th>
+								<th class="edu-th-num">Atrasos</th>
+								<th class="edu-th-num">Faltas J.</th>
+								<th class="edu-th-num">Faltas I.</th>
+								<th class="edu-th-num">% Asistencia</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr v-for="i in items" :key="'m' + i.student_id">
+								<td class="edu-col-alumno">{{ i.apellidos }} {{ i.nombres }}</td>
+								<td class="edu-td-num">{{ i.month?.presente ?? 0 }}</td>
+								<td class="edu-td-num">{{ i.month?.atraso ?? 0 }}</td>
+								<td class="edu-td-num">{{ i.month?.falta_justificada ?? 0 }}</td>
+								<td class="edu-td-num">{{ i.month?.falta_injustificada ?? 0 }}</td>
+								<td class="edu-td-num">
+									<strong :style="{ color: colorPorcentaje(i.month?.porcentaje ?? null) }">
+										{{ i.month?.porcentaje ?? '—' }}<template v-if="i.month?.porcentaje !== null && i.month?.porcentaje !== undefined">%</template>
+									</strong>
+								</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</edu-card>
 		</template>
 	</div>`,
 };

@@ -661,11 +661,16 @@ marcar aquí cada hueco al cerrarlo. ✅ completo · 🟡 parcial · ❌ falta.
 | Docente | Calificaciones: grilla y componentes | ✅ | |
 | Docente | Calificaciones: examen final y proyecto | ✅ | 1.19.0 · `docente/sumativa.js` |
 | Docente | Tareas: configurar mejora/recuperación y calificar mejoras | ✅ | 1.20.0 · `docente/tareas.js` |
+| Docente | Inicio: próximas entregas, alertas de estudiantes, acciones rápidas | ✅ | 1.21.0 (revisión del 24 oct) |
+| Docente | Tareas: eliminar, quién no entregó, comentario del estudiante | ✅ | 1.21.0 |
+| Docente | Asistencia: por materia y resumen del mes | ✅ | 1.21.0 |
+| Docente | Comunicados: WhatsApp, materia de referencia, columna «Para» | ✅ | 1.21.0 |
+| Docente | Tareas: «Notificar a padres» | — | no se porta: en el portal solo guarda la marca y nadie envía el aviso (ver bitácora) |
 | Estudiante | Inicio, Notas, Asistencia, Comunicados, Mis textos | ✅ | |
 | Estudiante | Tareas: entregar | ✅ | |
 | Estudiante | Tareas: entregar mejora | ✅ | 1.20.0 · `tareas.js`; el representante ve el estado |
 | Representante | Selector de hijo, Inicio, Notas, Tareas, Asistencia, Comunicados, Boletines | ✅ | |
-| Representante | Pagos: pagar en línea (Payphone) | ❌ | hoy solo consulta |
+| Representante | Pagos: pagar en línea (Payphone) | ✅ | v1.21.0: botón «Pagar en línea» y confirmación al volver |
 | Rector | Inicio, Comunicados | ✅ | sin detalle por destinatario |
 | Rector | Rendimiento grado × materia | 🟡 | solo tabla por grado |
 | Rector | Alertas (incluye mejoras activas) | 🟡 | |

@@ -265,7 +265,8 @@ class Edu_Report_Service {
 
 	/**
 	 * Lo que el docente necesita al entrar: sus asignaciones, si ya tomó
-	 * asistencia hoy y qué entregas tiene sin calificar.
+	 * asistencia hoy, qué entregas tiene sin calificar, las próximas fechas
+	 * de entrega y las alertas de sus estudiantes.
 	 *
 	 * @return array|WP_Error
 	 */
@@ -336,6 +337,8 @@ class Edu_Report_Service {
 		return array(
 			'teacher_id'     => $identity['teacher_id'],
 			'date'           => $hoy,
+			'proximas'       => self::docente_proximas( $identity['teacher_id'], $hoy ),
+			'alertas'        => self::docente_alertas( $identity['teacher_id'], $grade_ids, $hoy ),
 			'assignments'    => Edu_People_Service::teacher_assignments( array( 'is_active' => true ) ),
 			'asistencia_hoy' => array_map(
 				static function ( $row ) {
@@ -363,6 +366,151 @@ class Edu_Report_Service {
 				(array) $pendientes
 			),
 		);
+	}
+
+	/**
+	 * Tareas publicadas del docente que vencen desde ayer en adelante.
+	 *
+	 * @param int    $teacher_id Docente.
+	 * @param string $hoy        Fecha local Y-m-d.
+	 * @return array
+	 */
+	private static function docente_proximas( $teacher_id, $hoy ) {
+		if ( ! Edu_Modules::is_active( 'tareas' ) ) {
+			return array();
+		}
+
+		global $wpdb;
+		$p = $wpdb->prefix . 'edu_';
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT a.id, a.title, a.due_date, g.name AS grade_name, g.paralelo, s.name AS subject_name
+				 FROM {$p}assignments a
+				 INNER JOIN {$p}grades g   ON g.id = a.grade_id
+				 INNER JOIN {$p}subjects s ON s.id = a.subject_id
+				 WHERE a.teacher_id = %d AND a.status = 'published'
+				   AND a.due_date >= DATE_SUB(%s, INTERVAL 1 DAY)
+				 ORDER BY a.due_date ASC
+				 LIMIT 5",
+				$teacher_id,
+				$hoy
+			)
+		);
+
+		return array_map(
+			static function ( $row ) {
+				return array(
+					'assignment_id' => (int) $row->id,
+					'title'         => $row->title,
+					'grade_name'    => trim( $row->grade_name . ' ' . $row->paralelo ),
+					'subject_name'  => $row->subject_name,
+					'due_date'      => Edu_Api::date( $row->due_date ),
+				);
+			},
+			(array) $rows
+		);
+	}
+
+	/**
+	 * Estudiantes que requieren atención: 3 o más faltas en los últimos 7
+	 * días en sus grados, o un parcial por debajo de 5 en una de sus materias
+	 * del período activo. Máximo 5, primero las faltas.
+	 *
+	 * @param int    $teacher_id Docente.
+	 * @param int[]  $grade_ids  Grados con asignación activa.
+	 * @param string $hoy        Fecha local Y-m-d.
+	 * @return array
+	 */
+	private static function docente_alertas( $teacher_id, array $grade_ids, $hoy ) {
+		if ( empty( $grade_ids ) ) {
+			return array();
+		}
+
+		global $wpdb;
+		$p       = $wpdb->prefix . 'edu_';
+		$in      = implode( ',', array_map( 'intval', $grade_ids ) );
+		$alertas = array();
+
+		$nombre = "COALESCE(um_fn.meta_value, '') AS nombres, COALESCE(um_ln.meta_value, u.display_name) AS apellidos";
+		$joins  = "INNER JOIN {$wpdb->users} u ON u.ID = st.user_id
+		           LEFT JOIN {$wpdb->usermeta} um_fn ON um_fn.user_id = st.user_id AND um_fn.meta_key = 'first_name'
+		           LEFT JOIN {$wpdb->usermeta} um_ln ON um_ln.user_id = st.user_id AND um_ln.meta_key = 'last_name'";
+
+		if ( Edu_Modules::is_active( 'asistencia' ) ) {
+			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IDs por intval; el resto son fragmentos fijos.
+			$faltas = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT st.id, $nombre, COUNT(*) AS faltas
+					 FROM {$p}attendance att
+					 INNER JOIN {$p}students st ON st.id = att.student_id
+					 $joins
+					 WHERE st.grade_id IN ($in) AND st.status = 'active'
+					   AND att.date BETWEEN DATE_SUB(%s, INTERVAL 7 DAY) AND %s
+					   AND att.status IN ('falta_justificada','falta_injustificada')
+					 GROUP BY st.id, nombres, apellidos
+					 HAVING faltas >= 3
+					 ORDER BY faltas DESC
+					 LIMIT 4",
+					$hoy,
+					$hoy
+				)
+			);
+			// phpcs:enable
+
+			foreach ( (array) $faltas as $row ) {
+				$alertas[] = array(
+					'student_id' => (int) $row->id,
+					'nombres'    => $row->nombres,
+					'apellidos'  => $row->apellidos,
+					'tipo'       => 'faltas',
+					'detalle'    => sprintf(
+						/* translators: %d: número de faltas. */
+						_n( '%d falta en 7 días', '%d faltas en 7 días', (int) $row->faltas, 'sistema-educativo' ),
+						(int) $row->faltas
+					),
+				);
+			}
+		}
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fragmentos fijos.
+		$bajas = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT st.id, $nombre, sub.name AS subject_name, MIN(ps.computed_score) AS nota
+				 FROM {$p}parcial_scores ps
+				 INNER JOIN {$p}students st ON st.id = ps.student_id
+				 INNER JOIN {$p}trimesters tr ON tr.id = ps.trimester_id
+				 INNER JOIN {$p}teacher_assignments ta
+				         ON ta.teacher_id = %d AND ta.is_active = 1 AND ta.grade_id = st.grade_id
+				        AND ta.subject_id = ps.subject_id AND ta.period_id = tr.period_id
+				 INNER JOIN {$p}periods pe ON pe.id = tr.period_id AND pe.is_active = 1
+				 INNER JOIN {$p}subjects sub ON sub.id = ps.subject_id
+				 $joins
+				 WHERE st.status = 'active' AND ps.computed_score IS NOT NULL AND ps.computed_score < 5
+				 GROUP BY st.id, nombres, apellidos, sub.name
+				 ORDER BY nota ASC
+				 LIMIT 4",
+				$teacher_id
+			)
+		);
+		// phpcs:enable
+
+		foreach ( (array) $bajas as $row ) {
+			$alertas[] = array(
+				'student_id' => (int) $row->id,
+				'nombres'    => $row->nombres,
+				'apellidos'  => $row->apellidos,
+				'tipo'       => 'nota_baja',
+				'detalle'    => sprintf(
+					/* translators: 1: materia, 2: nota. */
+					__( 'Parcial bajo en %1$s (%2$s)', 'sistema-educativo' ),
+					$row->subject_name,
+					number_format( (float) $row->nota, 2 )
+				),
+			);
+		}
+
+		return array_slice( $alertas, 0, 5 );
 	}
 
 	/* ─────────────────────────────────────────────────────────────────────
