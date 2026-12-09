@@ -81,7 +81,7 @@ $relationships = array(
 	</h1>
 
 	<?php if ( 'updated' === $status ) : ?>
-		<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Representante guardado.', 'sistema-educativo' ); ?></p></div>
+		<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Representante guardado.', 'sistema-educativo' ); ?><?php if ( ! empty( $_GET['pw'] ) ) : ?> <strong><?php esc_html_e( 'Contraseña actualizada.', 'sistema-educativo' ); ?></strong><?php endif; ?></p></div>
 	<?php elseif ( 'deleted' === $status ) : ?>
 		<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Representante eliminado.', 'sistema-educativo' ); ?></p></div>
 	<?php elseif ( 'error' === $status ) : ?>
@@ -96,6 +96,12 @@ $relationships = array(
 				'user_create_failed' => __( 'No se pudo crear el usuario de WordPress (¿email ya en uso?).', 'sistema-educativo' ),
 				'user_update_failed' => __( 'No se pudo actualizar el usuario de WordPress.', 'sistema-educativo' ),
 				'not_found'          => __( 'Representante no encontrado.', 'sistema-educativo' ),
+				'password_length'    => __( 'La contraseña debe tener entre 6 y 100 caracteres. No se guardó ningún cambio.', 'sistema-educativo' ),
+				'password_spaces'    => __( 'La contraseña no puede empezar ni terminar con espacios. No se guardó ningún cambio.', 'sistema-educativo' ),
+				'password_self'      => __( 'Para cambiar tu propia contraseña usa «Perfil» de WordPress.', 'sistema-educativo' ),
+				'password_protected' => __( 'Esa cuenta es de un administrador del sitio: su contraseña no se cambia desde aquí. Los demás datos sí se guardaron si era un alta nueva.', 'sistema-educativo' ),
+				'out_of_scope'       => __( 'Esa cuenta no pertenece a esta institución: no se cambió la contraseña.', 'sistema-educativo' ),
+				'forbidden'          => __( 'No tienes permiso para cambiar contraseñas.', 'sistema-educativo' ),
 			);
 			echo esc_html( $messages[ $status_code ] ?? __( 'Error.', 'sistema-educativo' ) );
 			?>
@@ -218,6 +224,10 @@ $relationships = array(
 					<th><label for="edu-cedula"><?php esc_html_e( 'Cédula', 'sistema-educativo' ); ?></label></th>
 					<td><input id="edu-cedula" name="cedula" type="text" maxlength="13" value="<?php echo esc_attr( $cedula ); ?>"></td>
 				</tr>
+				<?php
+				$edu_pw_user = $parent_user ?: null;
+				include __DIR__ . '/_campo-password.php';
+				?>
 				<tr>
 					<th><label for="edu-phone"><?php esc_html_e( 'Teléfono', 'sistema-educativo' ); ?></label></th>
 					<td><input id="edu-phone" name="phone" type="text" maxlength="20" value="<?php echo esc_attr( $phone ); ?>"></td>

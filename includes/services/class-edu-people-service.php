@@ -2,7 +2,8 @@
 /**
  * Servicio de lectura: personas.
  *
- * Docentes, estudiantes, representantes y asignaciones académicas.
+ * Docentes, estudiantes, representantes y asignaciones académicas. La única
+ * escritura es la contraseña de una cuenta (set_password).
  * Los nombres viven en wp_usermeta (first_name / last_name), no en las tablas
  * wp_edu_*: por eso todas las consultas hacen JOIN con usermeta.
  *
@@ -470,6 +471,126 @@ class Edu_People_Service {
 				);
 			},
 			(array) $rows
+		);
+	}
+
+	/* ─── Contraseña de una cuenta ──────────────────────────────────────── */
+
+	/** Largo mínimo y máximo de una contraseña puesta por el colegio. */
+	const PASSWORD_MIN = 6;
+	const PASSWORD_MAX = 100;
+
+	/**
+	 * Comprueba si el usuario actual puede poner esa contraseña a esa cuenta.
+	 * No escribe nada: los formularios la llaman antes de guardar el resto.
+	 *
+	 * @param int    $user_id  Cuenta destino; 0 valida solo el formato (alta nueva).
+	 * @param string $password Contraseña en claro, tal como se escribió.
+	 * @return true|WP_Error
+	 */
+	public static function password_check( $user_id, $password ) {
+		$cap = Edu_Service::require_cap( 'edu_view_all' );
+		if ( is_wp_error( $cap ) ) {
+			return $cap;
+		}
+
+		$largo = function_exists( 'mb_strlen' ) ? mb_strlen( $password ) : strlen( $password );
+		if ( $largo < self::PASSWORD_MIN || $largo > self::PASSWORD_MAX ) {
+			return Edu_Service::error(
+				'password_length',
+				/* translators: 1: mínimo, 2: máximo de caracteres */
+				sprintf( __( 'La contraseña debe tener entre %1$d y %2$d caracteres.', 'sistema-educativo' ), self::PASSWORD_MIN, self::PASSWORD_MAX )
+			);
+		}
+		if ( trim( $password ) !== $password ) {
+			return Edu_Service::error( 'password_spaces', __( 'La contraseña no puede empezar ni terminar con espacios.', 'sistema-educativo' ) );
+		}
+
+		$user_id = (int) $user_id;
+		if ( ! $user_id ) {
+			return true;
+		}
+
+		$user = get_userdata( $user_id );
+		if ( ! $user ) {
+			return Edu_Service::not_found( __( 'Usuario no encontrado.', 'sistema-educativo' ) );
+		}
+		if ( get_current_user_id() === $user_id ) {
+			return Edu_Service::error( 'password_self', __( 'Para cambiar tu propia contraseña usa «Perfil» de WordPress.', 'sistema-educativo' ), 409 );
+		}
+		// Una cuenta de administrador del sitio nunca se toca desde el colegio.
+		if ( user_can( $user, 'manage_options' ) && ! Edu_Context::is_superadmin_editorial() ) {
+			return Edu_Service::error( 'password_protected', __( 'Esa cuenta es de un administrador del sitio: su contraseña no se cambia desde aquí.', 'sistema-educativo' ), 403 );
+		}
+		if ( ! self::user_in_active_institution( $user_id ) ) {
+			return Edu_Service::out_of_scope();
+		}
+
+		return true;
+	}
+
+	/**
+	 * Pone la contraseña de una cuenta del colegio.
+	 *
+	 * Usa wp_set_password(): cierra las sesiones abiertas de esa cuenta y no
+	 * envía correo (muchas cuentas tienen un email provisional). La contraseña
+	 * nunca se registra: la auditoría solo deja constancia del cambio.
+	 *
+	 * @param array $input {
+	 *     @type int    $user_id
+	 *     @type string $password
+	 * }
+	 * @return array|WP_Error
+	 */
+	public static function set_password( array $input ) {
+		$user_id  = (int) ( $input['user_id'] ?? 0 );
+		$password = (string) ( $input['password'] ?? '' );
+
+		if ( ! $user_id ) {
+			return Edu_Service::not_found( __( 'Usuario no encontrado.', 'sistema-educativo' ) );
+		}
+		$ok = self::password_check( $user_id, $password );
+		if ( is_wp_error( $ok ) ) {
+			return $ok;
+		}
+
+		wp_set_password( $password, $user_id );
+		Edu_Audit::log( 'password_cambiada', 'usuario', $user_id, null, array( 'por' => get_current_user_id() ) );
+
+		return array(
+			'user_id' => $user_id,
+			'changed' => true,
+		);
+	}
+
+	/**
+	 * ¿La cuenta es de la institución activa? El superadmin pasa siempre.
+	 * Docentes y representantes llevan `edu_institution_id`; el estudiante se
+	 * ubica por su grado (los importados no tienen ese meta).
+	 */
+	private static function user_in_active_institution( $user_id ) {
+		if ( Edu_Context::is_superadmin_editorial() ) {
+			return true;
+		}
+		$institution_id = (int) Edu_Context::current_institution_id();
+		if ( ! $institution_id ) {
+			return false;
+		}
+		if ( (int) get_user_meta( $user_id, 'edu_institution_id', true ) === $institution_id ) {
+			return true;
+		}
+
+		global $wpdb;
+		$p = $wpdb->prefix . 'edu_';
+
+		return (bool) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT s.id FROM {$p}students s
+				 INNER JOIN {$p}grades g ON g.id = s.grade_id
+				 WHERE s.user_id = %d AND g.institution_id = %d",
+				(int) $user_id,
+				$institution_id
+			)
 		);
 	}
 }

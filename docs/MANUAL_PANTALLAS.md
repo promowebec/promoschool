@@ -138,7 +138,7 @@ Los ítems de módulos apagados desaparecen del menú (ver A.25 Ajustes).
 
 **Qué se ve:** tabla con nombre (desde `wp_users`), cédula, título, especialidad, teléfono, email, estado. Bloque de importación CSV.
 
-**Acciones:** Guardar (crea el usuario WP con rol `edu_docente` si no existe) · Eliminar · Plantilla CSV · Importar CSV
+**Acciones:** Guardar (crea el usuario WP con rol `edu_docente` si no existe) · Poner o cambiar la contraseña desde la ficha (1.22.0) · Eliminar · Plantilla CSV · Importar CSV
 
 - **Tablas:** `teachers` + `wp_users` / `wp_usermeta`
 - **Nota importante:** los nombres de las personas viven en `wp_usermeta`, no en las tablas `edu_`.
@@ -153,7 +153,7 @@ Los ítems de módulos apagados desaparecen del menú (ver A.25 Ajustes).
 
 **Qué se ve:** tabla con nombre, cédula, grado y paralelo, fecha de nacimiento, sexo, dirección, estado (activo / retirado). Filtros por grado. Importación CSV.
 
-**Acciones:** Guardar (crea usuario `edu_estudiante`) · Eliminar · Plantilla CSV · Importar CSV
+**Acciones:** Guardar (crea usuario `edu_estudiante`) · Poner o cambiar la contraseña desde la ficha (1.22.0) · Eliminar · Plantilla CSV · Importar CSV
 
 - **Tablas:** `students` + `wp_users`
 - **Captura:** sí — la importación CSV es un argumento de venta fuerte (matrícula masiva).
@@ -168,7 +168,7 @@ Los ítems de módulos apagados desaparecen del menú (ver A.25 Ajustes).
 
 **Qué se ve:** tabla de representantes (nombre, cédula, teléfono, WhatsApp, email, parentesco) y la lista de estudiantes vinculados a cada uno. Un representante puede tener varios hijos y un estudiante varios representantes.
 
-**Acciones:** Guardar (crea usuario `edu_padre`) · Vincular / desvincular estudiante · Eliminar · Plantilla CSV · Importar CSV
+**Acciones:** Guardar (crea usuario `edu_padre`) · Vincular / desvincular estudiante · Eliminar · Plantilla CSV · Importar CSV · Poner o cambiar la contraseña desde la ficha (1.22.0)
 
 - **Tablas:** `parents`, `parent_student`
 - **Nota:** el campo WhatsApp es el que usan las notificaciones del módulo WhatsApp.

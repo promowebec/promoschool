@@ -152,6 +152,28 @@ Vista de supervisión para el rector: por asignación académica muestra compone
 
 ## 2.bis · Entradas de bitácora
 
+### 2026-12-09 — Contraseña desde la ficha de estudiante, docente y representante (v1.22.0)
+**Qué se hizo:** en wp-admin, las fichas de Estudiantes, Docentes y Representantes muestran el **usuario**
+con el que la persona inicia sesión y un campo **Contraseña** (con botón Ver). En una ficha
+existente, vacío = no se cambia; en un alta nueva, vacío = aleatoria como hasta ahora. Hasta hoy
+un alta manual nacía con contraseña al azar y la única salida era «¿Olvidaste tu contraseña?»,
+que no sirve con emails provisionales. La regla vive en `Edu_People_Service::password_check()` /
+`set_password()`: exige `edu_view_all`, 6–100 caracteres sin espacios al borde, la cuenta debe
+ser de la institución activa (docente/representante por `edu_institution_id`, estudiante por su
+grado), **nunca** la de un administrador del sitio (salvo el superadmin) ni la propia. Usa
+`wp_set_password()`: cierra las sesiones de esa cuenta y no envía correo. Se audita
+`password_cambiada` sin la contraseña. Si la contraseña es inválida no se guarda nada de la ficha.
+**Archivos tocados:** `includes/services/class-edu-people-service.php`, controllers de estudiante,
+docente y representante, `admin/views/_campo-password.php` (nuevo, compartido),
+`admin/views/estudiantes.php`, `docentes.php` y `padres.php`, `sistema-educativo.php` (versión),
+`tests/test-password-ficha.php` (nuevo, 21 comprobaciones con los handlers reales). Suite: 24/24, ya sobre WordPress 7.2 (Local
+se actualizó solo durante la sesión).
+**Cambios de esquema:** ninguno.
+**Riesgos / notas de despliegue:** `_campo-password.php` es archivo nuevo: si no se sube, las tres
+fichas dan error. La pantalla de Representantes exige `edu_manage_parents`, pero cambiar la
+contraseña exige además `edu_view_all` (el rector tiene las dos). La app (SPA) no tiene esto:
+es wp-admin. Falta verlo con clics en el navegador.
+
 ### 2026-10-24 — Fase A: el portal docente de la app alcanza al viejo (v1.21.0)
 **Qué se hizo:** el usuario notó que la app del docente no estaba igual que el portal, aunque
 el checklist B.6 lo daba por completo. Se comparó pantalla por pantalla y faltaba:

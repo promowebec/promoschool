@@ -38,6 +38,15 @@ class Edu_Parent_Controller {
 		if ( ! is_email( $email ) ) {
 			self::redirect( array( 'action' => $id ? 'edit' : 'new', 'id' => $id, 'status' => 'error', 'code' => 'email_invalid' ) );
 		}
+
+		// La contraseña no se sanea (cualquier carácter es válido): solo se le quitan las barras.
+		$password = isset( $_POST['edu_password'] ) ? (string) wp_unslash( $_POST['edu_password'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		if ( '' !== $password ) {
+			$pw_ok = Edu_People_Service::password_check( 0, $password );
+			if ( is_wp_error( $pw_ok ) ) {
+				self::redirect( array( 'action' => $id ? 'edit' : 'new', 'id' => $id, 'status' => 'error', 'code' => $pw_ok->get_error_code() ) );
+			}
+		}
 		if ( '' === $first_name || '' === $last_name ) {
 			self::redirect( array( 'action' => $id ? 'edit' : 'new', 'id' => $id, 'status' => 'error', 'code' => 'name_required' ) );
 		}
@@ -60,6 +69,14 @@ class Edu_Parent_Controller {
 				wp_die( esc_html__( 'Sin permiso para editar este representante.', 'sistema-educativo' ) );
 			}
 			$user_id = (int) $parent->user_id;
+
+			// Antes de guardar nada: ¿se le puede cambiar la contraseña a esta cuenta?
+			if ( '' !== $password ) {
+				$pw_ok = Edu_People_Service::password_check( $user_id, $password );
+				if ( is_wp_error( $pw_ok ) ) {
+					self::redirect( array( 'action' => 'edit', 'id' => $id, 'status' => 'error', 'code' => $pw_ok->get_error_code() ) );
+				}
+			}
 
 			$update = wp_update_user( array(
 				'ID'           => $user_id,
@@ -170,7 +187,16 @@ class Edu_Parent_Controller {
 			$seen_students[] = $sid;
 		}
 
-		self::redirect( array( 'action' => 'edit', 'id' => $parent_id, 'status' => 'updated' ) );
+		$extra = array();
+		if ( '' !== $password ) {
+			$pw = Edu_People_Service::set_password( array( 'user_id' => $user_id, 'password' => $password ) );
+			if ( is_wp_error( $pw ) ) {
+				self::redirect( array( 'action' => 'edit', 'id' => $parent_id, 'status' => 'error', 'code' => $pw->get_error_code() ) );
+			}
+			$extra['pw'] = 1;
+		}
+
+		self::redirect( array_merge( array( 'action' => 'edit', 'id' => $parent_id, 'status' => 'updated' ), $extra ) );
 	}
 
 	public static function handle_delete() {
