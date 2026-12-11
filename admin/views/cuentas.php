@@ -22,6 +22,8 @@ $current_url    = admin_url( 'admin.php?page=edu-cuentas' );
 $role_filter   = isset( $_GET['edu_role_filter'] )   ? sanitize_key( $_GET['edu_role_filter'] )   : 'all';
 $grade_filter  = isset( $_GET['edu_grade_filter'] )  ? (int) $_GET['edu_grade_filter']            : 0;
 $status_filter = isset( $_GET['edu_status_filter'] ) ? sanitize_key( $_GET['edu_status_filter'] ) : 'all';
+// Acceso: ¿el usuario de inicio de sesión es la cédula? (todos · cedula · otro · sin_cedula)
+$login_filter  = isset( $_GET['edu_login_filter'] )  ? sanitize_key( $_GET['edu_login_filter'] )  : 'all';
 
 // ── Grados para el selector de filtro ───────────────────────────────────────
 $grades = array();
@@ -43,7 +45,7 @@ if ( $institution_id ) {
 			: '';
 
 		$rows = $wpdb->get_results( $wpdb->prepare(
-			"SELECT u.ID AS user_id, u.user_email,
+			"SELECT u.ID AS user_id, u.user_email, u.user_login, s.cedula,
 			        COALESCE(um_fn.meta_value, '')           AS first_name,
 			        COALESCE(um_ln.meta_value, u.display_name) AS last_name,
 			        COALESCE(um_st.meta_value, 'active')     AS account_status,
@@ -66,7 +68,7 @@ if ( $institution_id ) {
 	// Padres.
 	if ( 'all' === $role_filter || 'padre' === $role_filter ) {
 		$rows = $wpdb->get_results( $wpdb->prepare(
-			"SELECT DISTINCT u.ID AS user_id, u.user_email,
+			"SELECT DISTINCT u.ID AS user_id, u.user_email, u.user_login, par.cedula,
 			        COALESCE(um_fn.meta_value, '')            AS first_name,
 			        COALESCE(um_ln.meta_value, u.display_name) AS last_name,
 			        COALESCE(um_st.meta_value, 'active')      AS account_status,
@@ -96,6 +98,26 @@ if ( 'all' !== $status_filter && '' !== $status_filter ) {
 	} ) );
 }
 
+// Acceso de cada cuenta: la cédula es el usuario, o no. Se cuenta antes de
+// filtrar por acceso, para que el resumen hable de todo lo listado.
+$acceso_de = static function ( $u ) {
+	$cedula = trim( (string) $u->cedula );
+	if ( '' === $cedula ) {
+		return 'sin_cedula';
+	}
+	return $cedula === $u->user_login ? 'cedula' : 'otro';
+};
+$acceso_totales = array( 'cedula' => 0, 'otro' => 0, 'sin_cedula' => 0 );
+foreach ( $users as $u ) {
+	$u->acceso = $acceso_de( $u );
+	$acceso_totales[ $u->acceso ]++;
+}
+if ( isset( $acceso_totales[ $login_filter ] ) ) {
+	$users = array_values( array_filter( $users, static fn( $u ) => $u->acceso === $login_filter ) );
+}
+
+$login_cedula_on = Edu_People_Service::login_cedula_activo();
+
 // Mensajes de resultado.
 $status_msg = isset( $_GET['status'] ) ? sanitize_key( $_GET['status'] ) : '';
 $changed    = isset( $_GET['changed'] ) ? (int) $_GET['changed'] : 0;
@@ -113,6 +135,35 @@ $status_colors = array(
 	<div class="notice notice-success is-dismissible">
 		<p><?php printf( esc_html__( '%d cuenta(s) actualizada(s).', 'sistema-educativo' ), $changed ); ?></p>
 	</div>
+<?php elseif ( 'renamed' === $status_msg ) : ?>
+	<?php
+	$edu_motivos = array(
+		'cuenta_ajena'     => __( 'ya existían en el sitio o tienen otros roles (no se tocan)', 'sistema-educativo' ),
+		'sin_cedula'       => __( 'no tienen cédula en su ficha', 'sistema-educativo' ),
+		'login_ocupado'    => __( 'otra cuenta ya usa esa cédula', 'sistema-educativo' ),
+		'cedula_ambigua'   => __( 'sus fichas tienen cédulas distintas', 'sistema-educativo' ),
+		'cedula_invalida'  => __( 'la cédula tiene caracteres no válidos', 'sistema-educativo' ),
+		'out_of_scope'     => __( 'no son de esta institución', 'sistema-educativo' ),
+		'password_self'    => __( 'es tu propia cuenta', 'sistema-educativo' ),
+		'login_cedula_off' => __( 'la opción está desactivada en Institución', 'sistema-educativo' ),
+	);
+	$edu_omitidas = array();
+	foreach ( array_filter( explode( '.', isset( $_GET['omitidas'] ) ? sanitize_text_field( wp_unslash( $_GET['omitidas'] ) ) : '' ) ) as $edu_par ) {
+		$edu_partes     = explode( '-', $edu_par );
+		$edu_omitidas[] = (int) ( $edu_partes[1] ?? 0 ) . ' — ' . ( $edu_motivos[ sanitize_key( $edu_partes[0] ) ] ?? sanitize_key( $edu_partes[0] ) );
+	}
+	?>
+	<div class="notice notice-success is-dismissible">
+		<p>
+			<?php
+			/* translators: %d: cuentas cambiadas */
+			printf( esc_html__( '%d cuenta(s) ahora entran con su cédula. Su contraseña no cambió y se cerraron sus sesiones.', 'sistema-educativo' ), $changed );
+			if ( $edu_omitidas ) {
+				echo ' ' . esc_html__( 'Sin cambios:', 'sistema-educativo' ) . ' ' . esc_html( implode( '; ', $edu_omitidas ) ) . '.';
+			}
+			?>
+		</p>
+	</div>
 <?php elseif ( 'error' === $status_msg ) : ?>
 	<div class="notice notice-error is-dismissible">
 		<p><?php printf( esc_html__( 'Error: %s', 'sistema-educativo' ), esc_html( $code ) ); ?></p>
@@ -122,6 +173,24 @@ $status_colors = array(
 <?php if ( ! $institution_id ) : ?>
 	<div class="notice notice-warning"><p><?php esc_html_e( 'No hay institución activa.', 'sistema-educativo' ); ?></p></div>
 <?php else : ?>
+
+<?php if ( $acceso_totales['otro'] || $acceso_totales['sin_cedula'] ) : ?>
+	<div class="notice notice-warning inline" style="margin:8px 0 14px;">
+		<p>
+			<?php
+			printf(
+				/* translators: 1: cuentas con otro usuario, 2: cuentas sin cédula, 3: cuentas bien */
+				esc_html__( 'Acceso con cédula: %1$d cuenta(s) tienen un usuario distinto de su cédula y %2$d no tienen cédula registrada; %3$d entran con la cédula.', 'sistema-educativo' ),
+				(int) $acceso_totales['otro'], (int) $acceso_totales['sin_cedula'], (int) $acceso_totales['cedula']
+			);
+			?>
+			<a href="<?php echo esc_url( add_query_arg( array( 'edu_role_filter' => $role_filter, 'edu_grade_filter' => $grade_filter, 'edu_status_filter' => $status_filter, 'edu_login_filter' => 'otro' ), $current_url ) ); ?>"><?php esc_html_e( 'Ver las que no entran con la cédula', 'sistema-educativo' ); ?></a>
+			<?php if ( ! $login_cedula_on ) : ?>
+				<br><?php esc_html_e( 'Para poder cambiarlas, activa «La cédula es el usuario de ingreso» en Institución.', 'sistema-educativo' ); ?>
+			<?php endif; ?>
+		</p>
+	</div>
+<?php endif; ?>
 
 <!-- ── Filtros ── -->
 <form method="GET" action="<?php echo esc_url( $current_url ); ?>" style="margin-bottom:16px;">
@@ -149,13 +218,20 @@ $status_colors = array(
 		<option value="suspended" <?php selected( $status_filter, 'suspended' ); ?>><?php esc_html_e( 'Suspendidos', 'sistema-educativo' ); ?></option>
 	</select>
 
+	<select name="edu_login_filter">
+		<option value="all"        <?php selected( $login_filter, 'all' ); ?>><?php esc_html_e( 'Cualquier usuario', 'sistema-educativo' ); ?></option>
+		<option value="cedula"     <?php selected( $login_filter, 'cedula' ); ?>><?php esc_html_e( 'Usuario = cédula', 'sistema-educativo' ); ?></option>
+		<option value="otro"       <?php selected( $login_filter, 'otro' ); ?>><?php esc_html_e( 'Usuario distinto de la cédula', 'sistema-educativo' ); ?></option>
+		<option value="sin_cedula" <?php selected( $login_filter, 'sin_cedula' ); ?>><?php esc_html_e( 'Sin cédula registrada', 'sistema-educativo' ); ?></option>
+	</select>
+
 	<?php submit_button( __( 'Filtrar', 'sistema-educativo' ), 'secondary', '', false ); ?>
 </form>
 
 <!-- ── Tabla con acciones masivas ── -->
 <form method="POST" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 	<input type="hidden" name="action" value="edu_bulk_account_status">
-	<input type="hidden" name="_redirect" value="<?php echo esc_url( add_query_arg( array( 'edu_role_filter' => $role_filter, 'edu_grade_filter' => $grade_filter, 'edu_status_filter' => $status_filter ), $current_url ) ); ?>">
+	<input type="hidden" name="_redirect" value="<?php echo esc_url( add_query_arg( array( 'edu_role_filter' => $role_filter, 'edu_grade_filter' => $grade_filter, 'edu_status_filter' => $status_filter, 'edu_login_filter' => $login_filter ), $current_url ) ); ?>">
 	<?php wp_nonce_field( 'edu_bulk_account_status' ); ?>
 
 	<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
@@ -163,6 +239,9 @@ $status_colors = array(
 			<option value=""><?php esc_html_e( 'Acción masiva', 'sistema-educativo' ); ?></option>
 			<option value="activate"><?php esc_html_e( '✅ Activar seleccionados',   'sistema-educativo' ); ?></option>
 			<option value="suspend"><?php esc_html_e( '🚫 Suspender seleccionados', 'sistema-educativo' ); ?></option>
+			<?php if ( $login_cedula_on ) : ?>
+			<option value="login_cedula"><?php esc_html_e( '🪪 Poner la cédula como usuario', 'sistema-educativo' ); ?></option>
+			<?php endif; ?>
 		</select>
 		<?php submit_button( __( 'Aplicar', 'sistema-educativo' ), 'secondary', '', false ); ?>
 		<span style="color:#6b7280; font-size:13px;">
@@ -175,6 +254,7 @@ $status_colors = array(
 			<tr>
 				<th style="width:32px;"><input type="checkbox" id="edu-select-all"></th>
 				<th><?php esc_html_e( 'Nombre', 'sistema-educativo' ); ?></th>
+				<th><?php esc_html_e( 'Usuario de ingreso', 'sistema-educativo' ); ?></th>
 				<th><?php esc_html_e( 'Email',  'sistema-educativo' ); ?></th>
 				<th><?php esc_html_e( 'Rol',    'sistema-educativo' ); ?></th>
 				<th><?php esc_html_e( 'Grado',  'sistema-educativo' ); ?></th>
@@ -184,7 +264,7 @@ $status_colors = array(
 		</thead>
 		<tbody>
 		<?php if ( empty( $users ) ) : ?>
-			<tr><td colspan="7" style="text-align:center; color:#9ca3af; padding:24px;">
+			<tr><td colspan="8"style="text-align:center; color:#9ca3af; padding:24px;">
 				<?php esc_html_e( 'No se encontraron usuarios con los filtros seleccionados.', 'sistema-educativo' ); ?>
 			</td></tr>
 		<?php else : ?>
@@ -209,6 +289,24 @@ $status_colors = array(
 			<tr>
 				<td><input type="checkbox" name="user_ids[]" value="<?php echo (int) $u->user_id; ?>"></td>
 				<td><strong><?php echo esc_html( $full_name ); ?></strong></td>
+				<td style="font-size:12px;">
+					<code><?php echo esc_html( $u->user_login ); ?></code>
+					<?php if ( 'cedula' === $u->acceso ) : ?>
+						<br><span style="color:#16a34a;"><?php esc_html_e( '✓ es su cédula', 'sistema-educativo' ); ?></span>
+					<?php elseif ( 'otro' === $u->acceso ) : ?>
+						<br><span style="color:#b45309;">
+							<?php
+							/* translators: %s: cédula registrada */
+							printf( esc_html__( '⚠ no es su cédula (%s)', 'sistema-educativo' ), esc_html( $u->cedula ) );
+							?>
+						</span>
+						<?php if ( ! Edu_People_Service::es_cuenta_del_sistema( get_userdata( (int) $u->user_id ) ) ) : ?>
+							<br><span style="color:#6b7280;"><?php esc_html_e( 'cuenta del sitio: no se cambia', 'sistema-educativo' ); ?></span>
+						<?php endif; ?>
+					<?php else : ?>
+						<br><span style="color:#9ca3af;"><?php esc_html_e( 'sin cédula registrada', 'sistema-educativo' ); ?></span>
+					<?php endif; ?>
+				</td>
 				<td style="color:#6b7280; font-size:12px;"><?php echo esc_html( $u->user_email ); ?></td>
 				<td>
 					<span style="font-size:11px; font-weight:600; color:<?php echo esc_attr( $rol_color ); ?>;">
@@ -231,7 +329,7 @@ $status_colors = array(
 						<input type="hidden" name="action"     value="edu_toggle_account_status">
 						<input type="hidden" name="user_id"    value="<?php echo (int) $u->user_id; ?>">
 						<input type="hidden" name="new_status" value="<?php echo esc_attr( $new_status ); ?>">
-						<input type="hidden" name="_redirect"  value="<?php echo esc_url( add_query_arg( array( 'edu_role_filter' => $role_filter, 'edu_grade_filter' => $grade_filter, 'edu_status_filter' => $status_filter ), $current_url ) ); ?>">
+						<input type="hidden" name="_redirect"  value="<?php echo esc_url( add_query_arg( array( 'edu_role_filter' => $role_filter, 'edu_grade_filter' => $grade_filter, 'edu_status_filter' => $status_filter, 'edu_login_filter' => $login_filter ), $current_url ) ); ?>">
 						<?php wp_nonce_field( 'edu_toggle_account_status' ); ?>
 						<button type="submit" class="<?php echo esc_attr( $btn_class ); ?>"
 							<?php if ( $is_active ) : ?>

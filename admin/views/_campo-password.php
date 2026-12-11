@@ -19,7 +19,28 @@ $edu_pw_es_propia = $edu_pw_user && get_current_user_id() === (int) $edu_pw_user
 		<th><?php esc_html_e( 'Usuario', 'sistema-educativo' ); ?></th>
 		<td>
 			<code><?php echo esc_html( $edu_pw_user->user_login ); ?></code>
-			<p class="description"><?php esc_html_e( 'Con este usuario (o con su email) inicia sesión. No se puede cambiar.', 'sistema-educativo' ); ?></p>
+			<p class="description"><?php esc_html_e( 'Con este usuario (o con su email) inicia sesión.', 'sistema-educativo' ); ?></p>
+			<?php
+			// La cédula como usuario: solo si la institución lo activó (Institución → Cuentas).
+			$edu_lc_cedula = Edu_People_Service::cedula_de_usuario( $edu_pw_user->ID );
+			if ( ! Edu_People_Service::login_cedula_activo() ) :
+				?>
+				<p class="description"><?php esc_html_e( 'No se puede cambiar: esta institución no usa la cédula como usuario de ingreso (se activa en Institución → Cuentas).', 'sistema-educativo' ); ?></p>
+			<?php elseif ( ! is_wp_error( $edu_lc_cedula ) && '' !== $edu_lc_cedula && $edu_lc_cedula === $edu_pw_user->user_login ) : ?>
+				<p class="description">✓ <?php esc_html_e( 'Es su cédula.', 'sistema-educativo' ); ?></p>
+			<?php elseif ( $edu_pw_es_propia ) : ?>
+				<p class="description"><?php esc_html_e( 'Es tu propia cuenta: su usuario no se cambia desde aquí.', 'sistema-educativo' ); ?></p>
+			<?php elseif ( ! Edu_People_Service::es_cuenta_del_sistema( $edu_pw_user ) ) : ?>
+				<p class="description">⚠ <?php esc_html_e( 'No es su cédula, pero esta cuenta ya existía en el sitio o tiene otros roles: su usuario no se cambia.', 'sistema-educativo' ); ?></p>
+			<?php else : ?>
+				<p>
+					<label>
+						<input type="checkbox" name="edu_login_cedula" value="1">
+						<strong>⚠ <?php esc_html_e( 'No es su cédula. Poner la cédula como usuario de ingreso al guardar', 'sistema-educativo' ); ?></strong>
+					</label>
+				</p>
+				<p class="description"><?php esc_html_e( 'Se usa la cédula de esta ficha. La contraseña y el email no cambian; a la persona se le cierra la sesión y su usuario anterior deja de servir.', 'sistema-educativo' ); ?></p>
+			<?php endif; ?>
 		</td>
 	</tr>
 <?php endif; ?>

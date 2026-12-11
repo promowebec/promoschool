@@ -95,6 +95,16 @@ class Edu_Institution_Controller {
 			}
 		}
 
+		// Cédula como usuario de ingreso (el campo oculto distingue «desmarcado» de «no vino»).
+		if ( isset( $_POST['login_cedula_presente'] ) ) {
+			Edu_People_Service::set_login_cedula_option(
+				array(
+					'institution_id' => $saved_id,
+					'activo'         => ! empty( $_POST['login_cedula'] ),
+				)
+			);
+		}
+
 		// Modo de calificación: va al final para que, si el servicio
 		// lo rechaza (período con notas), el resto del formulario ya quede guardado.
 		if ( isset( $_POST['modo_notas'] ) ) {

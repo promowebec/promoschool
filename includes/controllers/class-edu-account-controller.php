@@ -58,8 +58,28 @@ class Edu_Account_Controller {
 		$user_ids    = isset( $_POST['user_ids'] ) ? array_map( 'intval', (array) $_POST['user_ids'] ) : array();
 		$bulk_action = isset( $_POST['bulk_action'] ) ? sanitize_key( $_POST['bulk_action'] ) : '';
 
-		if ( empty( $user_ids ) || ! in_array( $bulk_action, array( 'activate', 'suspend' ), true ) ) {
+		if ( empty( $user_ids ) || ! in_array( $bulk_action, array( 'activate', 'suspend', 'login_cedula' ), true ) ) {
 			self::redirect( array( 'status' => 'error', 'code' => 'nothing_selected' ) );
+		}
+
+		// Poner la cédula como usuario: el servicio decide cuenta por cuenta.
+		if ( 'login_cedula' === $bulk_action ) {
+			$changed = 0;
+			$motivos = array();
+			foreach ( array_unique( $user_ids ) as $uid ) {
+				$r = Edu_People_Service::set_login_cedula( array( 'user_id' => $uid ) );
+				if ( is_wp_error( $r ) ) {
+					$codigo             = $r->get_error_code();
+					$motivos[ $codigo ] = ( $motivos[ $codigo ] ?? 0 ) + 1;
+				} elseif ( ! empty( $r['changed'] ) ) {
+					$changed++;
+				}
+			}
+			$resumen = array();
+			foreach ( $motivos as $codigo => $n ) {
+				$resumen[] = $codigo . '-' . $n;
+			}
+			self::redirect( array( 'status' => 'renamed', 'changed' => $changed, 'omitidas' => implode( '.', $resumen ) ) );
 		}
 
 		$new_status = ( 'activate' === $bulk_action ) ? 'active' : 'suspended';

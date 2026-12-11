@@ -193,6 +193,20 @@ $status_code = isset( $_GET['code'] ) ? sanitize_key( $_GET['code'] ) : '';
 				</tr>
 			</table>
 
+			<h2><?php esc_html_e( 'Cuentas', 'sistema-educativo' ); ?></h2>
+			<table class="form-table" role="presentation">
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Usuario de ingreso', 'sistema-educativo' ); ?></th>
+					<td>
+						<input type="hidden" name="login_cedula_presente" value="1">
+						<label><input type="checkbox" name="login_cedula" value="1" <?php checked( $institution && Edu_People_Service::login_cedula_activo( (int) $institution->id ) ); ?>>
+							<?php esc_html_e( 'La cédula es el usuario de ingreso de estudiantes, docentes y representantes', 'sistema-educativo' ); ?></label>
+						<p class="description"><?php esc_html_e( 'Activada: una persona dada de alta a mano entra con su cédula (la importación ya lo hace así), y en Cuentas aparece la acción «Poner la cédula como usuario» para las cuentas que tienen otro. Activar o desactivar esta opción no cambia ninguna cuenta por sí sola.', 'sistema-educativo' ); ?></p>
+						<p class="description"><strong><?php esc_html_e( 'Nunca se cambia el usuario de una cuenta que ya existía en el sitio antes de entrar al sistema, ni de una que tenga otros roles del sitio, ni de un administrador.', 'sistema-educativo' ); ?></strong></p>
+					</td>
+				</tr>
+			</table>
+
 			<h2><?php esc_html_e( 'Certificado de promoción', 'sistema-educativo' ); ?></h2>
 			<p class="description"><?php esc_html_e( 'Datos que aparecen en el certificado. Las firmas y el sello se guardan en la carpeta privada del sistema: no tienen dirección pública y solo se usan al generar el PDF.', 'sistema-educativo' ); ?></p>
 			<table class="form-table" role="presentation">

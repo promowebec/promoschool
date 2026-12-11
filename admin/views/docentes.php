@@ -60,7 +60,7 @@ $active_filter = isset( $_GET['active'] ) ? sanitize_key( $_GET['active'] ) : ''
 	</h1>
 
 	<?php if ( 'updated' === $status ) : ?>
-		<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Docente guardado.', 'sistema-educativo' ); ?><?php if ( ! empty( $_GET['pw'] ) ) : ?> <strong><?php esc_html_e( 'Contraseña actualizada.', 'sistema-educativo' ); ?></strong><?php endif; ?></p></div>
+		<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Docente guardado.', 'sistema-educativo' ); ?><?php if ( ! empty( $_GET['pw'] ) ) : ?> <strong><?php esc_html_e( 'Contraseña actualizada.', 'sistema-educativo' ); ?></strong><?php endif; ?><?php if ( ! empty( $_GET['lc'] ) ) : ?> <strong><?php esc_html_e( 'La cédula quedó como usuario de ingreso.', 'sistema-educativo' ); ?></strong><?php endif; ?></p></div>
 	<?php elseif ( 'deleted' === $status ) : ?>
 		<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Docente eliminado.', 'sistema-educativo' ); ?></p></div>
 	<?php elseif ( 'error' === $status ) : ?>
@@ -81,6 +81,15 @@ $active_filter = isset( $_GET['active'] ) ? sanitize_key( $_GET['active'] ) : ''
 				'password_protected' => __( 'Esa cuenta es de un administrador del sitio: su contraseña no se cambia desde aquí. Los demás datos sí se guardaron si era un alta nueva.', 'sistema-educativo' ),
 				'out_of_scope'       => __( 'Esa cuenta no pertenece a esta institución: no se cambió la contraseña.', 'sistema-educativo' ),
 				'forbidden'          => __( 'No tienes permiso para cambiar contraseñas.', 'sistema-educativo' ),
+				'lc_cuenta_ajena'    => __( 'Los datos se guardaron, pero el usuario no se cambió: la cuenta ya existía en el sitio o tiene otros roles.', 'sistema-educativo' ),
+				'lc_login_ocupado'   => __( 'Los datos se guardaron, pero el usuario no se cambió: otra cuenta ya usa esa cédula.', 'sistema-educativo' ),
+				'lc_cedula_ambigua'  => __( 'Los datos se guardaron, pero el usuario no se cambió: las fichas de esta cuenta tienen cédulas distintas.', 'sistema-educativo' ),
+				'lc_sin_cedula'      => __( 'Los datos se guardaron, pero el usuario no se cambió: la ficha no tiene cédula.', 'sistema-educativo' ),
+				'lc_cedula_invalida' => __( 'Los datos se guardaron, pero el usuario no se cambió: la cédula tiene caracteres que no sirven como usuario.', 'sistema-educativo' ),
+				'lc_login_cedula_off' => __( 'Los datos se guardaron, pero el usuario no se cambió: la institución no usa la cédula como usuario de ingreso.', 'sistema-educativo' ),
+				'lc_password_self'   => __( 'Los datos se guardaron, pero no puedes cambiar tu propio usuario desde aquí.', 'sistema-educativo' ),
+				'lc_out_of_scope'    => __( 'Los datos se guardaron, pero el usuario no se cambió: la cuenta no pertenece a esta institución.', 'sistema-educativo' ),
+				'lc_forbidden'       => __( 'Los datos se guardaron, pero no tienes permiso para cambiar el usuario.', 'sistema-educativo' ),
 			);
 			echo esc_html( $messages[ $status_code ] ?? __( 'Error.', 'sistema-educativo' ) );
 			?>

@@ -307,6 +307,7 @@ class Edu_Import_Helper {
 				$roles_edu = array_filter( (array) $by_email->roles, static fn( $r ) => str_starts_with( $r, 'edu_' ) );
 
 				if ( empty( $roles_edu ) ) {
+					Edu_People_Service::marcar_si_ajena( $by_email );
 					$by_email->add_role( $rol );
 					wp_update_user( array(
 						'ID'           => $by_email->ID,

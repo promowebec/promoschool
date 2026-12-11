@@ -462,7 +462,7 @@ motivo).
 
 **Qué se ve:** listado de usuarios con rol, estudiante vinculado, estado (activa / suspendida) y filtros. Acciones individuales y **masivas**.
 
-**Acciones:** Suspender · Activar · Acción masiva
+**Acciones:** Suspender · Activar · Acción masiva · Ver qué cuentas no entran con la cédula (columna y filtro) · Poner la cédula como usuario, si la institución lo activó (1.23.0)
 
 - **Tablas:** `wp_usermeta.edu_account_status`
 - **Reglas:** suspender a un representante **suspende en cascada a sus hijos**. Una cuenta suspendida no puede iniciar sesión (filtro `authenticate`, prioridad 30, compatible con Ultimate Member).

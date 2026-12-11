@@ -152,6 +152,45 @@ Vista de supervisión para el rector: por asignación académica muestra compone
 
 ## 2.bis · Entradas de bitácora
 
+### 2026-12-11 — La cédula como usuario de ingreso, opcional por institución (v1.23.0)
+**Qué se hizo:** en giro22 la cédula no servía para entrar en algunas cuentas. Causa: WordPress
+solo acepta usuario o email, y la cédula es el usuario únicamente en las cuentas que la
+importación crea nuevas; una alta manual nace con el inicio del correo, y una cuenta reutilizada
+(mismo email, o ficha previa) conserva su usuario y su contraseña.
+- **Diagnóstico (siempre visible):** Cuentas muestra la columna «Usuario de ingreso» (✓ es su
+  cédula / ⚠ no es su cédula / sin cédula), un aviso con los totales y el filtro «Usuario distinto
+  de la cédula».
+- **Opción por institución** (Institución → Cuentas, `edu_login_cedula_{id}`, **apagada por
+  defecto**; encenderla no cambia ninguna cuenta). Encendida: las altas manuales nuevas usan la
+  cédula como usuario, y Cuentas ofrece la acción masiva «Poner la cédula como usuario».
+- **Lo que nunca se renombra** (`Edu_People_Service::es_cuenta_del_sistema()`): una cuenta
+  marcada `usermeta.edu_cuenta_ajena` (existía en el sitio y se reutilizó por email; la marca se
+  pone desde ahora en importación y altas manuales), una con algún rol que no sea `edu_*`, la de
+  un administrador, la propia, la de otra institución, una sin cédula o cuya cédula ya usa otra
+  cuenta. La pantalla dice cuántas quedaron sin cambio y por qué.
+- El cambio (`set_login_cedula()`) escribe `users.user_login` directo (la API de WordPress no lo
+  permite), cierra las sesiones de la cuenta, no toca contraseña ni email y audita
+  `usuario_renombrado` con el usuario anterior, que es lo que permite deshacerlo.
+- **También desde la ficha** (estudiante, docente, representante): con la opción encendida, la
+  fila «Usuario» de `_campo-password.php` dice si ya es la cédula y, si no, ofrece la casilla
+  «Poner la cédula como usuario de ingreso al guardar» (`edu_login_cedula`). Se aplica después
+  de guardar, así que usa la cédula recién corregida. A una cuenta del sitio no se le ofrece, y
+  el servicio la rechaza igual (`lc_cuenta_ajena`). Se agregó porque en la primera prueba en
+  Local se encendió la opción y se esperaba entrar con la cédula: encenderla no cambia cuentas,
+  y la ficha decía «No se puede cambiar».
+**Archivos tocados:** `includes/services/class-edu-people-service.php`, controllers de cuentas,
+institución, estudiante, docente y representante, `includes/helpers/class-edu-import-helper.php`,
+`admin/views/cuentas.php`, `admin/views/institucion.php`, `admin/views/_campo-password.php`,
+`admin/views/estudiantes.php`, `docentes.php`, `padres.php`, `sistema-educativo.php` (versión),
+`tests/test-login-cedula.php` (nuevo, 34 comprobaciones con los handlers reales).
+**Cambios de esquema:** ninguno (una opción por institución y un usermeta).
+**Riesgos / notas de despliegue:** las cuentas reutilizadas ANTES de esta versión no tienen la
+marca; las protege la regla de roles (cualquier rol no `edu_*` = no se toca). En giro22 los
+estudiantes con roles de libros del tema quedan por eso sin renombrar: es lo pedido («no cambiar
+usuarios que no son del sistema»). No se agregó «entrar con la cédula además del usuario» porque
+no se pudo probar contra el formulario de Ultimate Member. Cuentas lista estudiantes y
+representantes, no docentes. Falta verlo con clics en el navegador.
+
 ### 2026-12-09 — Contraseña desde la ficha de estudiante, docente y representante (v1.22.0)
 **Qué se hizo:** en wp-admin, las fichas de Estudiantes, Docentes y Representantes muestran el **usuario**
 con el que la persona inicia sesión y un campo **Contraseña** (con botón Ver). En una ficha

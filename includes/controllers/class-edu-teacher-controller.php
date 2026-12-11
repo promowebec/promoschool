@@ -95,6 +95,7 @@ class Edu_Teacher_Controller {
 
 			if ( $existing ) {
 				$user_id = (int) $existing->ID;
+				Edu_People_Service::marcar_si_ajena( $existing );
 				$existing->add_role( 'edu_docente' );
 				wp_update_user( array(
 					'ID'         => $user_id,
@@ -103,7 +104,7 @@ class Edu_Teacher_Controller {
 				) );
 			} else {
 				$user_id = wp_insert_user( array(
-					'user_login'   => self::generate_username( $email ),
+					'user_login'   => Edu_People_Service::login_para_alta( $cedula, self::generate_username( $email ) ),
 					'user_email'   => $email,
 					'user_pass'    => wp_generate_password( 16, true, true ),
 					'first_name'   => $first_name,
@@ -151,6 +152,15 @@ class Edu_Teacher_Controller {
 				self::redirect( array( 'action' => 'edit', 'id' => $saved_id, 'status' => 'error', 'code' => $pw->get_error_code() ) );
 			}
 			$extra['pw'] = 1;
+		}
+
+		// La cédula como usuario de ingreso, si se marcó en la ficha (la valida el servicio).
+		if ( ! empty( $_POST['edu_login_cedula'] ) ) {
+			$lc = Edu_People_Service::set_login_cedula( array( 'user_id' => $user_id ) );
+			if ( is_wp_error( $lc ) ) {
+				self::redirect( array( 'action' => 'edit', 'id' => $saved_id, 'status' => 'error', 'code' => 'lc_' . $lc->get_error_code() ) );
+			}
+			$extra['lc'] = 1;
 		}
 
 		self::redirect( array_merge( array( 'action' => 'edit', 'id' => $saved_id, 'status' => 'updated' ), $extra ) );

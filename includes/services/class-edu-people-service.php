@@ -3,7 +3,8 @@
  * Servicio de lectura: personas.
  *
  * Docentes, estudiantes, representantes y asignaciones académicas. La única
- * escritura es la contraseña de una cuenta (set_password).
+ * Las escrituras son sobre la cuenta: contraseña (set_password) y usuario de
+ * ingreso = cédula (set_login_cedula), esta última opcional por institución.
  * Los nombres viven en wp_usermeta (first_name / last_name), no en las tablas
  * wp_edu_*: por eso todas las consultas hacen JOIN con usermeta.
  *
@@ -591,6 +592,224 @@ class Edu_People_Service {
 				(int) $user_id,
 				$institution_id
 			)
+		);
+	}
+
+	/* ─── La cédula como usuario de ingreso (opcional por institución) ──── */
+
+	/** Opción por institución: `edu_login_cedula_{id}` = 1. Apagada por defecto. */
+	const OPCION_LOGIN_CEDULA = 'edu_login_cedula_';
+
+	/**
+	 * Marca de una cuenta que ya existía en el sitio cuando entró al sistema
+	 * (se reutilizó por email). Su usuario de ingreso no se cambia nunca.
+	 */
+	const META_CUENTA_AJENA = 'edu_cuenta_ajena';
+
+	/** ¿La institución (0 = la activa) usa la cédula como usuario de ingreso? */
+	public static function login_cedula_activo( $institution_id = 0 ) {
+		$institution_id = (int) ( $institution_id ? $institution_id : Edu_Context::current_institution_id() );
+
+		return $institution_id && '1' === (string) get_option( self::OPCION_LOGIN_CEDULA . $institution_id, '' );
+	}
+
+	/**
+	 * Enciende o apaga la opción en una institución. No cambia ninguna cuenta.
+	 *
+	 * @param array $input { @type int $institution_id  @type bool $activo }
+	 * @return array|WP_Error
+	 */
+	public static function set_login_cedula_option( array $input ) {
+		$cap = Edu_Service::require_cap( 'edu_view_all' );
+		if ( is_wp_error( $cap ) ) {
+			return $cap;
+		}
+
+		$institution_id = (int) ( $input['institution_id'] ?? 0 );
+		if ( ! $institution_id ) {
+			return Edu_Service::not_found();
+		}
+		if ( ! Edu_Context::is_superadmin_editorial() && (int) Edu_Context::current_institution_id() !== $institution_id ) {
+			return Edu_Service::out_of_scope();
+		}
+
+		$antes  = self::login_cedula_activo( $institution_id );
+		$activo = ! empty( $input['activo'] );
+
+		if ( $antes !== $activo ) {
+			update_option( self::OPCION_LOGIN_CEDULA . $institution_id, $activo ? '1' : '0', false );
+			Edu_Audit::log( 'login_cedula_opcion', 'institucion', $institution_id, $antes ? 1 : 0, $activo ? 1 : 0 );
+		}
+
+		return array(
+			'institution_id' => $institution_id,
+			'activo'         => $activo,
+		);
+	}
+
+	/**
+	 * Usuario para una cuenta NUEVA dada de alta a mano: la cédula si la
+	 * institución activa lo pide y está libre; si no, el de siempre.
+	 *
+	 * @param string $cedula   Cédula de la ficha.
+	 * @param string $respaldo Usuario que se usaría sin la opción.
+	 * @return string
+	 */
+	public static function login_para_alta( $cedula, $respaldo ) {
+		$cedula = trim( (string) $cedula );
+
+		if ( '' !== $cedula && self::login_cedula_activo() && validate_username( $cedula ) && ! username_exists( $cedula ) ) {
+			return $cedula;
+		}
+
+		return $respaldo;
+	}
+
+	/**
+	 * Llamar ANTES de darle un rol del sistema a una cuenta reutilizada: si no
+	 * tenía ninguno, es una cuenta del sitio y queda marcada como ajena.
+	 */
+	public static function marcar_si_ajena( $user ) {
+		if ( ! ( $user instanceof WP_User ) ) {
+			return;
+		}
+		foreach ( (array) $user->roles as $rol ) {
+			if ( 0 === strpos( $rol, 'edu_' ) ) {
+				return;
+			}
+		}
+		update_user_meta( $user->ID, self::META_CUENTA_AJENA, 1 );
+	}
+
+	/**
+	 * ¿La cuenta es solo del sistema educativo? No lo es la de un administrador,
+	 * la marcada como ajena, ni la que tiene algún rol que no sea `edu_*` (un
+	 * usuario del sitio —libros, tienda, membresía— que además es del colegio).
+	 */
+	public static function es_cuenta_del_sistema( $user ) {
+		if ( ! ( $user instanceof WP_User ) || user_can( $user, 'manage_options' ) ) {
+			return false;
+		}
+		if ( get_user_meta( $user->ID, self::META_CUENTA_AJENA, true ) ) {
+			return false;
+		}
+		$roles = (array) $user->roles;
+		if ( empty( $roles ) ) {
+			return false;
+		}
+		foreach ( $roles as $rol ) {
+			if ( 0 !== strpos( $rol, 'edu_' ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Cédula de la persona según sus fichas (estudiante, docente, representante).
+	 *
+	 * @return string|WP_Error '' si no tiene; error si sus fichas no coinciden.
+	 */
+	public static function cedula_de_usuario( $user_id ) {
+		global $wpdb;
+		$p = $wpdb->prefix . 'edu_';
+
+		$cedulas = array();
+		foreach ( array( 'students', 'teachers', 'parents' ) as $tabla ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- nombre de tabla fijo.
+			$filas = $wpdb->get_col( $wpdb->prepare( "SELECT cedula FROM {$p}{$tabla} WHERE user_id = %d AND cedula IS NOT NULL AND cedula <> ''", (int) $user_id ) );
+			foreach ( (array) $filas as $c ) {
+				$cedulas[ trim( $c ) ] = true;
+			}
+		}
+
+		if ( count( $cedulas ) > 1 ) {
+			return Edu_Service::error( 'cedula_ambigua', __( 'Las fichas de esta cuenta tienen cédulas distintas: hay que corregirlas primero.', 'sistema-educativo' ), 409 );
+		}
+
+		return $cedulas ? (string) array_key_first( $cedulas ) : '';
+	}
+
+	/**
+	 * Pone la cédula como usuario de ingreso de una cuenta del colegio.
+	 *
+	 * Solo si la institución lo tiene activado y la cuenta es del sistema (ver
+	 * es_cuenta_del_sistema). No toca contraseña, email ni nombre. Cierra las
+	 * sesiones de la cuenta y audita el usuario anterior, que es lo que permite
+	 * deshacerlo.
+	 *
+	 * @param array $input { @type int $user_id }
+	 * @return array|WP_Error `changed` false si ya era la cédula.
+	 */
+	public static function set_login_cedula( array $input ) {
+		$cap = Edu_Service::require_cap( 'edu_view_all' );
+		if ( is_wp_error( $cap ) ) {
+			return $cap;
+		}
+		if ( ! self::login_cedula_activo() ) {
+			return Edu_Service::error( 'login_cedula_off', __( 'Esta institución no usa la cédula como usuario de ingreso.', 'sistema-educativo' ), 409 );
+		}
+
+		$user_id = (int) ( $input['user_id'] ?? 0 );
+		$user    = $user_id ? get_userdata( $user_id ) : false;
+		if ( ! $user ) {
+			return Edu_Service::not_found( __( 'Usuario no encontrado.', 'sistema-educativo' ) );
+		}
+		if ( get_current_user_id() === $user_id ) {
+			return Edu_Service::error( 'password_self', __( 'No puedes cambiar tu propio usuario desde aquí.', 'sistema-educativo' ), 409 );
+		}
+		if ( ! self::user_in_active_institution( $user_id ) ) {
+			return Edu_Service::out_of_scope();
+		}
+		if ( ! self::es_cuenta_del_sistema( $user ) ) {
+			return Edu_Service::error( 'cuenta_ajena', __( 'La cuenta ya existía en el sitio o tiene otros roles: su usuario no se cambia.', 'sistema-educativo' ), 409 );
+		}
+
+		$cedula = self::cedula_de_usuario( $user_id );
+		if ( is_wp_error( $cedula ) ) {
+			return $cedula;
+		}
+		if ( '' === $cedula ) {
+			return Edu_Service::error( 'sin_cedula', __( 'La ficha no tiene cédula.', 'sistema-educativo' ), 409 );
+		}
+		if ( $cedula === $user->user_login ) {
+			return array( 'user_id' => $user_id, 'changed' => false, 'login' => $cedula );
+		}
+		if ( ! validate_username( $cedula ) ) {
+			return Edu_Service::error( 'cedula_invalida', __( 'La cédula tiene caracteres que no sirven como usuario.', 'sistema-educativo' ), 409 );
+		}
+
+		// Nadie más con esa cédula: ni como usuario ni en la ficha de otra cuenta.
+		global $wpdb;
+		$p     = $wpdb->prefix . 'edu_';
+		$otros = (int) username_exists( $cedula );
+		foreach ( array( 'students', 'teachers', 'parents' ) as $tabla ) {
+			if ( $otros ) {
+				break;
+			}
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- nombre de tabla fijo.
+			$otros = (int) $wpdb->get_var( $wpdb->prepare( "SELECT user_id FROM {$p}{$tabla} WHERE cedula = %s AND user_id <> %d LIMIT 1", $cedula, $user_id ) );
+		}
+		if ( $otros ) {
+			return Edu_Service::error( 'login_ocupado', __( 'Otra cuenta ya usa esa cédula.', 'sistema-educativo' ), 409 );
+		}
+
+		// WordPress no deja cambiar user_login por su API: se escribe directo.
+		$anterior = $user->user_login;
+		$ok       = $wpdb->update( $wpdb->users, array( 'user_login' => $cedula ), array( 'ID' => $user_id ), array( '%s' ), array( '%d' ) );
+		if ( false === $ok ) {
+			return Edu_Service::error( 'db_error', __( 'No se pudo guardar.', 'sistema-educativo' ), 500 );
+		}
+		clean_user_cache( $user ); // Con el objeto viejo: borra también la caché del usuario anterior.
+		WP_Session_Tokens::get_instance( $user_id )->destroy_all();
+		Edu_Audit::log( 'usuario_renombrado', 'usuario', $user_id, $anterior, $cedula );
+
+		return array(
+			'user_id'  => $user_id,
+			'changed'  => true,
+			'login'    => $cedula,
+			'anterior' => $anterior,
 		);
 	}
 }
